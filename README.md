@@ -12,6 +12,12 @@ from mapa_hoja import generar_hoja
 generar_hoja("Polo", dem15="GEM15_DTM_15m_RD.tif", ancho=6000, geologia=True)
 ```
 
+## Abrir en Colab
+- [Hoja 1:50 000 (pergamino · textura · geología)](https://colab.research.google.com/github/Eliu0731/mapas_hojas_pergamino/blob/main/mapa_hoja_colab.ipynb)
+- [Provincias en pergamino](https://colab.research.google.com/github/Eliu0731/mapas_hojas_pergamino/blob/main/mapa_pergamino_colab.ipynb)
+
+El notebook clona este repositorio solo; para la hoja de 15 m monta tu Drive con `GEM15_DTM_15m_RD.tif`.
+
 ## Archivos
 - `mapa_hoja.py` — generador de la hoja (`generar_hoja`, hoja `Polo` 5970-III incluida).
 - `geologia_hoja.py` — lee la hoja geológica del SGN (PDF vectorial): georreferencia con su cuadrícula kilométrica, lee la leyenda y rasteriza los colores.
