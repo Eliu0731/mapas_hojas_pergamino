@@ -1,6 +1,6 @@
 # Mapas de hojas 1:50 000 en estilo pergamino
 
-Hojas topográficas de República Dominicana (1:50 000) como losa de papel con relieve del DTM de 15 m, ríos, todos los nombres de la zona y, opcionalmente, la **geología del SGN**.
+Las **121 hojas topográficas** de República Dominicana (1:50 000; catálogo de la Biblioteca PCL, UT Austin) como losa de papel con relieve del DTM de 15 m, ríos, todos los nombres de la zona y, opcionalmente, la **geología del SGN**.
 
 Tres variantes (`mapa_hoja_colab.ipynb`, sin GPU):
 - **pergamino + nombres**: relieve, agua, ríos y nombres (GeoNames + OpenStreetMap) sin solaparse.
@@ -9,7 +9,7 @@ Tres variantes (`mapa_hoja_colab.ipynb`, sin GPU):
 
 ```python
 from mapa_hoja import generar_hoja
-generar_hoja("Polo", dem15="gem15", ancho=6000, geologia=True)
+generar_hoja("Jarabacoa", dem15="gem15", ancho=6000, geologia=True)   # cualquier hoja por nombre o código: "6073 II"
 ```
 
 ## Abrir en Colab
@@ -20,6 +20,8 @@ El notebook clona este repositorio solo y lee el DTM de 15 m de **GEM-15 (Google
 
 ## Archivos
 - `gem15.py` — localiza y lee las celdas de 1° del DTM GEM-15 (COG remoto por ventana; respaldo: descarga de la celda).
+- `hojas.py`, `catalogo.json`, `catalogo_utexas.py` — listado de las 121 hojas y cálculo automático de su marco desde el GeoPDF.
+- `geo_sgn50.json` — hojas con geología 1:50 000 del SGN (104 de 121) y su nombre de archivo.
 - `mapa_hoja.py` — generador de la hoja (`generar_hoja`, hoja `Polo` 5970-III incluida).
 - `geologia_hoja.py` — lee la hoja geológica del SGN (PDF vectorial): georreferencia con su cuadrícula kilométrica, lee la leyenda y rasteriza los colores.
 - `georef_hoja.py` — georreferencia GeoPDF topográficos (datum NAS/NAR/WGE).
@@ -28,7 +30,8 @@ El notebook clona este repositorio solo y lee el DTM de 15 m de **GEM-15 (Google
 
 ## Límites
 - La geología reproduce solo el color de relleno; no las tramas ni los símbolos (fallas, buzamientos). Varias unidades cuaternarias comparten color en el original.
-- La variante de geología solo está probada con Polo (5970-III).
+- La geología está probada con Polo (5970-III) y Jarabacoa (6073-II); las leyendas del SGN tienen dos formatos y otras hojas pueden fallar (el error lo dice). 17 hojas no tienen PDF geológico con el nombre esperado: pasa `pdf_geologia=`.
+- Las zonas sin color propio en la leyenda (p. ej. trazas de falla) toman la unidad vecina.
 - Los nombres vienen de GeoNames y OpenStreetMap, no de la hoja impresa.
 
 ## Créditos

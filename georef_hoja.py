@@ -5,18 +5,40 @@ from pyproj import Transformer, CRS
 from PIL import Image
 Image.MAX_IMAGE_PIXELS = None
 
-def leer_lgi(pdf):
+def _lgis(pdf):
+    """Todos los LGIDict de la página -> lista de dict(datum, reg (n×4: x, y, E, N), nl (m×2 en puntos del PDF)). Las hojas con recuadros
+    (insets) traen varios; el mapa principal es el de neatline más grande (ver `leer_lgi`)."""
     d = fitz.open(pdf); p = d[0]; o = d.xref_object(p.xref)
-    nums = lambda s: [float(x) for x in re.findall(r"\(([-0-9.eE+]+)\)", s)]
-    reg = [nums(m) for m in re.findall(r"\[\s*(\([^\]]*?\))\s*\]", o[o.index("/Registration"):])]
-    reg = [r for r in reg if len(r) == 4]
-    nl = nums(o[o.index("/Neatline"):o.index("/Projection", o.index("/Neatline"))])
-    return d, p, np.array(reg), np.array(nl).reshape(-1, 2)
+    nums = lambda t: [float(x) for x in re.findall(r"\(([-0-9.eE+]+)\)", t)]
+    trozos = re.split(r"(?=/CTM\s*\[)", o[o.index("/LGIDict"):])[1:]
+    out = []
+    for t in trozos:
+        if "/Registration" not in t or "/Neatline" not in t: continue
+        m = re.search(r"/Datum\s*\((\w+)\)", t)
+        ri = t.index("/Registration"); ni = t.index("/Neatline")
+        reg_txt = t[ri:ni] if ri < ni else t[ri:]
+        a = np.array(nums(reg_txt)); a = a[:len(a) // 4 * 4].reshape(-1, 4)
+        nt = t[ni:]; nt = nt[nt.index("["):nt.index("]") + 1]
+        nl = np.array(nums(nt)); nl = nl[:len(nl) // 2 * 2].reshape(-1, 2)
+        if len(a) >= 3 and len(nl) >= 3: out.append(dict(datum=m.group(1) if m else "NAS", reg=a, nl=nl))
+    if not out: raise RuntimeError("El PDF no trae LGIDict legible (¿no es un GeoPDF?)")
+    return d, p, out
+
+
+def _principal(pdf):
+    d, p, L = _lgis(pdf)
+    area = lambda n: 0.5 * abs(np.dot(n[:, 0], np.roll(n[:, 1], 1)) - np.dot(n[:, 1], np.roll(n[:, 0], 1)))
+    return d, p, max(L, key=lambda l: area(l["nl"]))
+
+
+def leer_lgi(pdf):
+    d, p, l = _principal(pdf)
+    return d, p, l["reg"], l["nl"]
+
 
 def datum_hoja(pdf):
     """Datum declarado en el GeoPDF: 'NAS' (NAD27, ediciones 1980s), "NAR" (NAD83≈WGS84, p. ej. Polo 1989) o "WGE" (WGS84, ediciones ~1999)."""
-    d = fitz.open(pdf); o = d.xref_object(d[0].xref); i = o.index("/Projection", o.index("/Neatline"))
-    m = re.search(r"/Datum\s*\((\w+)\)", o[i:]); return m.group(1) if m else "NAS"
+    return _principal(pdf)[2]["datum"]
 
 
 def georef(pdf, salida, dpi=300, res=5.0):

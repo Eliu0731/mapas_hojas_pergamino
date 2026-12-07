@@ -242,9 +242,14 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
                  umbral_rios_km2=1.5, nombres=True, anio_lc=2024, credito_dem=None, mostrar=True,
                  curvas=None, indice=5, textura=False, pdf=None, mezcla_color=0.18, geologia=False, pdf_geologia=None):
     h0 = HOJAS.get(nombre, {})
+    if not h0 and not bbox:                                                      # cualquier hoja del catálogo de la Biblioteca PCL (UT Austin)
+        import hojas
+        r = hojas.resolver(nombre, trabajo); nombre = r["nombre"]; pdf = pdf or r["pdf"]
+        h0 = dict(codigo=r["codigo"], bbox=r["bbox"], sub="República Dominicana", url=r["url"], geo=r["geo"])
+        print(f"Hoja {nombre} ({r['codigo']}): marco {tuple(round(v, 4) for v in r['bbox'])}")
     url = h0.get("url"); bbox = bbox or h0.get("bbox"); codigo = codigo or h0.get("codigo", ""); subtitulo = subtitulo if subtitulo is not None else h0.get("sub", "República Dominicana")
     if not bbox: raise SystemExit("Indica bbox=(lon0, lat0, lon1, lat1) del marco de la hoja")
-    os.makedirs(trabajo, exist_ok=True); slug = "".join(c if c.isalnum() else "_" for c in nombre.lower()); salida = salida or f"hoja_{slug}.jpg"
+    slug = "".join(c if c.isalnum() else "_" for c in nombre.lower()); trabajo = os.path.join(trabajo, slug); os.makedirs(trabajo, exist_ok=True); salida = salida or f"hoja_{slug}.jpg"
     # ---- marco como «provincia» (archivo vectorial con el rectángulo de la hoja) ----
     import geopandas as gpd
     from shapely.geometry import Polygon
@@ -278,7 +283,7 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
         import geologia_hoja as gh
         gc = h0.get("geo")
         if not pdf_geologia:
-            if not gc: raise SystemExit("Indica pdf_geologia= (hoja geológica 1:50 000 del SGN) para esta hoja")
+            if not gc: raise SystemExit("No encontré la hoja geológica 1:50 000 del SGN para esta hoja (no figura o con otro nombre de archivo): pasa pdf_geologia= con el PDF de sgn.gob.do")
             pdf_geologia = gh.descargar(gc[0], gc[1], os.path.join(trabajo, "datos_sgn50"))
         print("  leyendo la hoja geológica…"); geo = gh.leer_hoja(pdf_geologia, px_por_pt=4.5)
         gcol, gcls = _geologia(geo, X0, Y1, cs / f, Wu, Hu)

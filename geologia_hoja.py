@@ -19,7 +19,8 @@ def descargar(codigo, nombre, carpeta="datos_sgn50"):
     os.makedirs(carpeta, exist_ok=True)
     ruta = os.path.join(carpeta, f"MG_{codigo}_{nombre}.pdf")
     if not os.path.exists(ruta) or os.path.getsize(ruta) < 100000:
-        with urllib.request.urlopen(URL_MG50.format(codigo=codigo, nombre=nombre.replace(" ", "_")), timeout=180) as r, open(ruta, "wb") as f:
+        req = urllib.request.Request(URL_MG50.format(codigo=codigo, nombre=nombre.replace(" ", "_")), headers={"User-Agent": "curl/8.5.0"})   # sgn.gob.do rechaza el agente de urllib
+        with urllib.request.urlopen(req, timeout=180) as r, open(ruta, "wb") as f:
             f.write(r.read())
     return ruta
 
@@ -77,39 +78,59 @@ def _georref(pg, dr):
 
 
 def _leyenda(pg, dr, marco):
-    """-> lista de dict(color, unidades=[n...], textos={n: descripcion}) en el orden de la leyenda (de joven a antigua)."""
+    """-> lista de dict(color, unidades=[n...], textos={n: descripcion}) de más joven a más antigua.
+    Admite dos formatos de leyenda del SGN: (a) columna estratigráfica con recuadros numerados y lista «N descripción» a la derecha;
+    (b) recuadros de color con el texto a su derecha, en la misma fila (el número, si lo hay, va dentro del recuadro)."""
+    import unicodedata
     W = pg.get_text("words")
-    # descripciones: líneas «N texto» a la derecha de la columna de recuadros; las que empiezan con espacio continúan la anterior
+    xmax = marco[0] - 25
+    ysim = [w[1] for w in W if unicodedata.normalize("NFD", w[4]).encode("ascii", "ignore").decode().upper().startswith("SIMBOLOS") and w[0] < xmax]
+    ymax = min(ysim) - 5 if ysim else 560
+    # líneas de texto de la zona de leyenda
     lineas = []
     for b in pg.get_text("dict")["blocks"]:
         for l in b.get("lines", []):
-            t = "".join(s["text"] for s in l["spans"]).strip()
-            if t: lineas.append((l["bbox"][0], l["bbox"][1], t))
+            t = "".join(s_["text"] for s_ in l["spans"]).strip()
+            x0, y0, x1, y1 = l["bbox"]
+            if t and 190 < y0 < ymax and x1 < xmax + 5 and (re.fullmatch(r"\d{1,2}", t) or sum(c.isalpha() for c in t) >= 0.5 * len(t)): lineas.append((x0, y0, y1, t))   # sin glifos de tramas
     lineas.sort(key=lambda t: (round(t[1] / 2), t[0]))
-    desc, ult = {}, None
-    xmin_c = marco[0]
-    for x, y, t in lineas:
-        if not (190 < y < 600 and 380 < x < 700): continue
+    lista, ult = {}, None                                                   # formato (a): «N texto» (+ continuaciones)
+    for x, y0, y1, t in lineas:
         m = re.match(r"^(\d{1,2})\s+(\S.*)$", t)
-        if m and int(m[1]) <= 60 and x < 480: ult = int(m[1]); desc[ult] = m[2].strip()
-        elif ult is not None and x > 480 - 1 and y - lineas[0][1] > 0 and not re.match(r"^\d{1,2}\s", t) and ult in desc and len(t) < 90 and y < 600:
-            desc[ult] += " " + t.strip()
-    # recuadros de color de la columna de leyenda
+        if m and int(m[1]) <= 60 and x >= 360: ult = int(m[1]); lista[ult] = m[2].strip()
+        elif ult is not None and x >= 360 and not re.match(r"^\d{1,2}\s", t) and len(t) < 100 and ult in lista and y0 - last_y < 14: lista[ult] += " " + t
+        if m or ult is not None: last_y = y0
     sw = {}
     for d in dr:
         f = d.get("fill")
         if not f: continue
         r = d["rect"]
-        if 215 < r.x0 < 300 and 195 < r.y0 < 560 and 20 < r.width < 400 and r.height > 5: sw.setdefault(_k(f), []).append(r)
-    numeros = [(w[4], (w[0] + w[2]) / 2, (w[1] + w[3]) / 2) for w in W if re.fullmatch(r"\d{1,2}", w[4]) and 215 < w[0] < 360 and 195 < w[1] < 560]
+        if 8 < r.width < 420 and r.height > 4 and r.x0 > 20 and r.x1 < xmax + 5 and 195 < r.y0 < ymax: sw.setdefault(_k(f), []).append(r)
+    numeros = [(w[4], (w[0] + w[2]) / 2, (w[1] + w[3]) / 2) for w in W if re.fullmatch(r"\d{1,2}", w[4]) and w[0] < xmax and 195 < w[1] < ymax]
+    # un número pertenece al recuadro MÁS PEQUEÑO que lo contiene (los recuadros pequeños se apilan sobre uno grande)
     asign = {}
     for t, cx, cy in numeros:
-        if int(t) not in desc: continue
-        cand = [(r.width * r.height, col) for col, rs in sw.items() for r in rs if r.x0 <= cx <= r.x1 and r.y0 <= cy <= r.y1]
-        if cand: asign.setdefault(min(cand)[1], set()).add(int(t))
-    out = [dict(color=col, unidades=sorted(us, reverse=True), y=min(r.y0 for r in sw[col])) for col, us in asign.items()]
-    out.sort(key=lambda u: -max(u["unidades"]))
-    for u in out: u["textos"] = {n: desc[n] for n in u["unidades"]}
+        cand = [(r.width * r.height, col, r) for col, rs in sw.items() for r in rs if r.x0 <= cx <= r.x1 and r.y0 <= cy <= r.y1]
+        if cand: _, col, r = min(cand, key=lambda c: c[0]); asign.setdefault(col, []).append((int(t), r))
+    out = []
+    for col, nr in asign.items():
+        us, textos = [], {}
+        for n, r in nr:
+            if n in lista: us.append(n); textos[n] = lista[n]; continue
+            # formato (b): texto a la derecha del recuadro, en su fila
+            fila = [(x, t) for x, y0, y1, t in lineas if x >= r.x1 - 2 and x - r.x1 < 25 and r.y0 - 4 <= (y0 + y1) / 2 <= r.y1 + 4 and not re.fullmatch(r"\d{1,2}", t)]
+            if fila:
+                txt = " ".join(t for _, t in sorted(fila)); txt = re.sub(r"^\d{1,2}\s+", "", txt); us.append(n); textos[n] = txt
+        if us: out.append(dict(color=col, unidades=sorted(set(us), reverse=True), textos=textos, y=min(r.y0 for _, r in nr)))
+    # recuadros sin número (formato b puro): texto en su fila
+    usados = set(asign)
+    for col, rs in sw.items():
+        if col in usados: continue
+        for r in rs:
+            fila = [(x, t) for x, y0, y1, t in lineas if x >= r.x1 - 2 and x - r.x1 < 25 and r.y0 - 4 <= (y0 + y1) / 2 <= r.y1 + 4 and len(t) > 6]
+            if fila and r.height > 8:
+                txt = " ".join(t for _, t in sorted(fila)); out.append(dict(color=col, unidades=[0], textos={0: txt}, y=r.y0)); break
+    out.sort(key=lambda u: -max(u["unidades"]) if max(u["unidades"]) > 0 else -(1000 - u["y"] / 1000))
     return out
 
 
@@ -143,6 +164,7 @@ def leer_hoja(pdf, px_por_pt=3.0, verbose=True):
     cE, cN, marco, err = _georref(pg, dr)
     ley = _leyenda(pg, dr, marco)
     if verbose: print(f"  georreferencia: error mediano {err:.1f} m; leyenda: {len(ley)} colores, unidades {sorted({n for u in ley for n in u['unidades']})}")
+    if len(ley) < 2: raise RuntimeError("No pude leer la leyenda de esta hoja geológica (formato distinto). Revisa el PDF o usa otra variante.")
     idx = {u["color"]: i + 1 for i, u in enumerate(ley)}
     x0, y0, x1, y1 = marco; S = px_por_pt
     W_, H_ = int(round((x1 - x0) * S)) + 1, int(round((y1 - y0) * S)) + 1
@@ -171,8 +193,7 @@ def leer_hoja(pdf, px_por_pt=3.0, verbose=True):
     vacio = cls == 0
     if vacio.any() and (~vacio).any():
         _, (iy, ix) = ndi.distance_transform_edt(vacio, return_indices=True)
-        d_ = ndi.distance_transform_edt(vacio)
-        cls = np.where(vacio & (d_ < 6 * S), cls[iy, ix], cls)
+        cls = cls[iy, ix]                                                   # zonas sin color de leyenda (p. ej. fallas) toman la unidad vecina
     pct = 100 * (cls > 0).mean()
     if verbose: print(f"  ráster {cls.shape[1]}x{cls.shape[0]} px; cobertura {pct:.0f}%")
     return dict(clases=cls, colores=[tuple(int(round(v * 255)) for v in u["color"]) for u in ley], unidades=ley, cE=cE, cN=cN, marco=marco, px_por_pt=S)
