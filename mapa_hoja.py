@@ -27,23 +27,41 @@ AZUL = (44, 88, 142)
 
 
 # ------------------------------------------------------------------ DEM de 15 m
+def _abrir_dem(ruta, trabajo):
+    """Abre un DEM local o una URL (COG remoto por /vsicurl/; si falla, lo baja al disco de trabajo)."""
+    import rasterio
+    if not str(ruta).startswith("http"): return rasterio.open(ruta)
+    try: return rasterio.open("/vsicurl/" + ruta)
+    except Exception as e:
+        print("  lectura remota no disponible (", repr(e)[:70], "): se baja la celda")
+        import gem15
+        return rasterio.open(gem15.descargar(ruta, os.path.join(trabajo, "gem15")))
+
+
 def recortar_dem(ruta, bbox, trabajo, res=15.0, margen_m=1500.0):
-    """Recorta el DEM (cualquier CRS) al marco de la hoja + margen y lo guarda en UTM 19N a `res` m. Devuelve la ruta del recorte."""
+    """Recorta el DEM al marco de la hoja + margen y lo guarda en UTM 19N a `res` m. `ruta` es un archivo, una URL (COG), una lista
+    de ellos o «gem15» (DTM de Google, celdas del bucket público). Devuelve la ruta del recorte."""
     import rasterio
     from rasterio.warp import reproject, Resampling
     from rasterio.transform import from_origin
     os.makedirs(trabajo, exist_ok=True); salida = os.path.join(trabajo, f"dem_{int(res)}m_recorte.tif")
     if os.path.exists(salida): return salida
+    if ruta == "gem15":
+        import gem15; ruta = gem15.fuentes(bbox); print("DEM: GEM-15 (Google) ·", ", ".join(u.split("/gem-15/")[1] for u in ruta))
+    rutas = ruta if isinstance(ruta, (list, tuple)) else [ruta]
     T = Transformer.from_crs(4326, mc.EPSG, always_xy=True)
     pts = [T.transform(x, y) for x in (bbox[0], bbox[2]) for y in (bbox[1], bbox[3])]
     x0 = math.floor((min(p[0] for p in pts) - margen_m) / res) * res; x1 = math.ceil((max(p[0] for p in pts) + margen_m) / res) * res
     y0 = math.floor((min(p[1] for p in pts) - margen_m) / res) * res; y1 = math.ceil((max(p[1] for p in pts) + margen_m) / res) * res
     w, h = int((x1 - x0) / res), int((y1 - y0) / res); tf = from_origin(x0, y1, res, res)
     z = np.full((h, w), np.nan, np.float32)
-    with rasterio.open(ruta) as s:
-        print(f"DEM: {os.path.basename(ruta)} · {s.crs} · {abs(s.res[0]):g}×{abs(s.res[1]):g} · nodata={s.nodata}")
-        reproject(rasterio.band(s, 1), z, dst_transform=tf, dst_crs=f"EPSG:{mc.EPSG}", resampling=Resampling.cubic,
-                  src_nodata=s.nodata, dst_nodata=np.nan)
+    for r_ in rutas:
+        zi = np.full((h, w), np.nan, np.float32)
+        with _abrir_dem(r_, trabajo) as s:
+            print(f"DEM: {os.path.basename(str(r_))} · {s.crs} · {abs(s.res[0]):g}×{abs(s.res[1]):g} · nodata={s.nodata}")
+            reproject(rasterio.band(s, 1), zi, dst_transform=tf, dst_crs=f"EPSG:{mc.EPSG}", resampling=Resampling.cubic,
+                      src_nodata=(np.nan if s.nodata is None else s.nodata), dst_nodata=np.nan)
+        z = np.where(np.isnan(z), zi, z)
     z[(z < -200) | (z > 4000)] = np.nan
     if np.isnan(z).all(): raise SystemExit("El DEM no cubre la hoja (todo nodata). Revisa la ruta o el sistema de coordenadas.")
     if np.isnan(z).any(): z = z[tuple(ndi.distance_transform_edt(np.isnan(z), return_distances=False, return_indices=True))]
@@ -221,7 +239,7 @@ def _curvas(Pu, inter, indice, u):
 
 
 def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, salida=None, trabajo="trabajo_hoja", ancho=6000, exageracion=1.6,
-                 umbral_rios_km2=1.5, nombres=True, anio_lc=2024, credito_dem="DTM 15 m", mostrar=True,
+                 umbral_rios_km2=1.5, nombres=True, anio_lc=2024, credito_dem=None, mostrar=True,
                  curvas=None, indice=5, textura=False, pdf=None, mezcla_color=0.18, geologia=False, pdf_geologia=None):
     h0 = HOJAS.get(nombre, {})
     url = h0.get("url"); bbox = bbox or h0.get("bbox"); codigo = codigo or h0.get("codigo", ""); subtitulo = subtitulo if subtitulo is not None else h0.get("sub", "República Dominicana")
@@ -237,6 +255,7 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
     gpd.GeoDataFrame({"TOPONIMIA": [nombre]}, geometry=[Polygon(ring)], crs=4326).to_file(gpkg, driver="GPKG")
     lim = dict(archivo=gpkg, campo="TOPONIMIA")
     dem = None
+    if credito_dem is None: credito_dem = "GEM-15 DTM 15 m © Google (CC BY 4.0)" if dem15 == "gem15" else ("DTM 15 m" if dem15 else "Copernicus GLO-30")
     if dem15:
         dem = recortar_dem(dem15, bbox, trabajo)
     else: print("AVISO: sin DEM de 15 m; se usa Copernicus de 30 m")
