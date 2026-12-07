@@ -109,6 +109,9 @@ _FC_RIO = {"STM", "STMI", "STMM", "STMX", "CNL", "WAD", "RVN", "STMH", "FLLS", "
 _FC_AGUA = {"LK", "LKS", "LKI", "RSV", "POOL", "SPNG", "WLL", "PND", "DAM", "BAY", "MRSH", "SWMP", "RSVT", "LGN", "CHN"}
 
 
+_FAMILIA = {"ciudad": "poblado", "pueblo": "poblado", "paraje": "poblado", "rio": "agua", "agua": "agua", "cumbre": "relieve", "relieve": "relieve", "sierra": "relieve", "sabana": "sabana"}
+
+
 def reunir_nombres(bbox, trabajo, T4):
     """Une GeoNames + OSM, quita duplicados (mismo nombre a <2,5 km) y devuelve dicts: nombre, x, y (UTM), clase, pop, alt."""
     lo0, la0, lo1, la1 = bbox; items = []
@@ -149,7 +152,8 @@ def reunir_nombres(bbox, trabajo, T4):
     fin = []
     for it in items:
         x, y = T4.transform(it["lon"], it["lat"]); it["x"], it["y"] = x, y; k = _norm(it["nombre"])
-        dup = next((o for o in fin if _norm(o["nombre"]) == k and math.hypot(o["x"] - x, o["y"] - y) < 2500), None)
+        fam = _FAMILIA.get(it["clase"])                                           # un arroyo no es el pueblo que lleva su nombre (Arroyo Constanza / Constanza)
+        dup = next((o for o in fin if _norm(o["nombre"]) == k and _FAMILIA.get(o["clase"]) == fam and math.hypot(o["x"] - x, o["y"] - y) < 2500), None)
         if dup:
             if it["pop"] > dup["pop"]: dup["pop"] = it["pop"]
             if it["clase"] == "ciudad": dup["clase"] = "ciudad"
