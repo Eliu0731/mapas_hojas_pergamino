@@ -240,7 +240,7 @@ def _curvas(Pu, inter, indice, u):
 
 def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, salida=None, trabajo="trabajo_hoja", ancho=6000, exageracion=1.6,
                  umbral_rios_km2=1.5, nombres=True, anio_lc=2024, credito_dem=None, mostrar=True,
-                 curvas=None, indice=5, textura=False, pdf=None, mezcla_color=0.18, geologia=False, pdf_geologia=None):
+                 curvas=None, indice=5, textura=False, pdf=None, mezcla_color=0.18, geologia=False, pdf_geologia=None, calidad_jpg=95):
     h0 = HOJAS.get(nombre, {})
     if not h0 and not bbox:                                                      # cualquier hoja del catálogo de la Biblioteca PCL (UT Austin)
         import hojas
@@ -539,7 +539,7 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
     _texto(dr, (xr, by0), f"Relieve: {credito_dem}" + ("" if (textura or geologia) else f" · Cobertura: Esri {anio_lc}") + (f" · Curvas cada {curvas} m" if curvas else ""), _f("Poppins-Light.ttf", 9.2 * u), (96, 86, 62), tracking=0.05, anchor="r")
     _texto(dr, (xr, by0 + 17 * u), (f"Geología: SGN, hoja 1:50 000 {h0.get('geo', ('',))[0] if h0.get('geo') else ''} (IGME-BRGM-INYPSA, 2007-2010) · Nombres: GeoNames y OSM" if geologia else "Textura: hoja topográfica 1:50 000 (DMA/NIMA, 1989; Biblioteca PCL, UT Austin)" if textura else "Nombres: GeoNames y OpenStreetMap · Marco: hoja 1:50 000"), _f("Poppins-Light.ttf", 9.2 * u), (96, 86, 62), tracking=0.05, anchor="r")
     _texto(dr, (xr, by0 + 34 * u), "Diseño estilo pergamino · Elaboración: @Elisaury Suarez", _f("Poppins-Light.ttf", 9.2 * u), (96, 86, 62), tracking=0.05, anchor="r")
-    im.save(salida, quality=95, dpi=(300, 300)); print("listo:", salida, im.size)
+    im.save(salida, quality=calidad_jpg, subsampling=0, dpi=(300, 300)); print("listo:", salida, im.size)
     if mostrar:
         try:
             from IPython.display import display; display(im.resize((ancho // 4, H // 4)))
