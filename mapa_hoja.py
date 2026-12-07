@@ -328,7 +328,7 @@ def _texto_curvo(txt, fo, tracking, xs, ys, lift, max_giro=118.0, max_paso=30.0)
 
 def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, salida=None, trabajo="trabajo_hoja", ancho=6000, exageracion=1.6,
                  umbral_rios_km2=1.5, nombres=True, anio_lc=2024, credito_dem=None, mostrar=True,
-                 curvas=None, indice=5, textura=False, pdf=None, mezcla_color=0.18, geologia=False, pdf_geologia=None, calidad_jpg=95, etiquetas=None):
+                 curvas=None, indice=5, textura=False, pdf=None, mezcla_color=0.18, geologia=False, pdf_geologia=None, geomorfologia=False, pdf_geomorfologia=None, calidad_jpg=95, etiquetas=None):
     h0 = HOJAS.get(nombre, {})
     if not h0 and not bbox:                                                      # cualquier hoja del catálogo de la Biblioteca PCL (UT Austin)
         import hojas
@@ -367,20 +367,36 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
     col = _relieve(Pu, exageracion); Hu, Wu = col.shape[:2]; su = f
     zc_suave = None
     geo = None
-    if geologia:                                                                  # unidades de la hoja geológica del SGN sobre el relieve
-        import geologia_hoja as gh
-        gc = h0.get("geo")
-        if not pdf_geologia:
-            if not gc: raise SystemExit("No encontré la hoja geológica 1:50 000 del SGN para esta hoja (no figura o con otro nombre de archivo): pasa pdf_geologia= con el PDF de sgn.gob.do")
-            pdf_geologia = gh.descargar(gc[0], gc[1], os.path.join(trabajo, "datos_sgn50"))
-        print("  leyendo la hoja geológica…"); geo = gh.leer_hoja(pdf_geologia, px_por_pt=4.5)
+    if geologia and geomorfologia: raise SystemExit("Elige una sola capa temática: geologia=True o geomorfologia=True")
+    if geologia or geomorfologia:                                                 # unidades de la hoja geológica (1:50 000) o geomorfológica (1:100 000) del SGN sobre el relieve
+        if geologia:
+            import geologia_hoja as gh
+            gc = h0.get("geo")
+            if not pdf_geologia:
+                if not gc: raise SystemExit("No encontré la hoja geológica 1:50 000 del SGN para esta hoja (no figura o con otro nombre de archivo): pasa pdf_geologia= con el PDF de sgn.gob.do")
+                pdf_geologia = gh.descargar(gc[0], gc[1], os.path.join(trabajo, "datos_sgn50"))
+            print("  leyendo la hoja geológica…"); geo = gh.leer_hoja(pdf_geologia, px_por_pt=4.5)
+        else:
+            import geomorfologia_hoja as gm
+            if not pdf_geomorfologia:
+                if not gm.cuadrante(codigo): raise SystemExit(f"El SGN no publica hoja geomorfológica 1:100 000 para «{codigo}»: pasa pdf_geomorfologia= con el PDF de sgn.gob.do")
+                pdf_geomorfologia = gm.descargar(codigo, None, os.path.join(trabajo, "datos_sgn100"))
+            cg = gm.cuadrante(codigo); print(f"  leyendo la hoja geomorfológica 1:100 000 {cg[0] if cg else ''}…"); geo = gm.leer_hoja(pdf_geomorfologia, px_por_pt=2.1)
         gcol, gcls = _geologia(geo, X0, Y1, cs / f, Wu, Hu)
+        if geomorfologia:                                                         # el cuadrante cubre 4 hojas: la leyenda solo lleva lo que se ve en esta
+            pres = [i for i in np.unique(gcls) if i > 0]
+            geo = dict(geo, unidades=[geo["unidades"][i - 1] for i in pres], colores=[geo["colores"][i - 1] for i in pres])
         d = _sombra(Pu, exageracion); gcol = gcol * (np.array([240, 233, 210], np.float32) / 255.0)
         base = np.clip(gcol * (1 + 0.62 * d)[..., None], 0, 255); base = base * (1 - mezcla_color) + col * mezcla_color
         con = np.zeros((Hu, Wu), np.float32)
         con[1:] += (gcls[1:] != gcls[:-1]); con[:, 1:] += (gcls[:, 1:] != gcls[:, :-1]); con = np.clip(con, 0, 1)
         con = np.clip(ndi.gaussian_filter(con, 0.55 * u) * 2.2, 0, 1) * 0.55 * (gcls > 0)
-        col = base * (1 - con[..., None]) + np.array([84, 60, 34], np.float32) * con[..., None]; del gcol, base, d, con, gcls
+        capa_t = base * (1 - con[..., None]) + np.array([84, 60, 34], np.float32) * con[..., None]
+        if geomorfologia:                                                         # donde la hoja no tiene formación superficial (roca, mar) se ve el relieve pergamino
+            al = ndi.gaussian_filter((gcls > 0).astype(np.float32), 0.7 * u)[..., None]
+            col = col * (1 - al) + capa_t * al; del al
+        else: col = capa_t
+        del gcol, base, d, con, gcls, capa_t
     elif textura:                                                                 # la hoja impresa sobre el relieve (ya trae agua, ríos y curvas)
         tex, ta = _textura(pdf, url, trabajo, X0, Y1, cs / f, Wu, Hu)
         d = _sombra(Pu, exageracion); tex = tex * (np.array([235, 227, 199], np.float32) / 255.0)
@@ -657,8 +673,8 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
     if leg:
         ly = by0 + 112 * u
         dr.line([(ox, ly - 14 * u), (ox + sw, ly - 14 * u)], fill=(150, 134, 96), width=max(1, int(1 * u)))
-        _texto(dr, (ox, ly), "LEYENDA GEOLÓGICA", _f("Poppins-Regular.ttf", 11.5 * u), ink, tracking=0.45)
-        _texto(dr, (ox + sw, ly + 2 * u), "unidades de la hoja geológica 1:50 000 del SGN, de más joven (arriba) a más antigua", _f("Poppins-Light.ttf", 9.2 * u), (96, 86, 62), tracking=0.04, anchor="r")
+        _texto(dr, (ox, ly), ("LEYENDA GEOMORFOLÓGICA" if geomorfologia else "LEYENDA GEOLÓGICA"), _f("Poppins-Regular.ttf", 11.5 * u), ink, tracking=0.45)
+        _texto(dr, (ox + sw, ly + 2 * u), ("formaciones superficiales de la hoja geomorfológica 1:100 000 del SGN (solo las que aparecen en esta hoja)" if geomorfologia else "unidades de la hoja geológica 1:50 000 del SGN, de más joven (arriba) a más antigua"), _f("Poppins-Light.ttf", 9.2 * u), (96, 86, 62), tracking=0.04, anchor="r")
         ly += 28 * u
         for ci, cgr in enumerate(leg):
             x0c = ox + ci * (cw + gap); yy = ly
@@ -669,8 +685,8 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
                     _texto(dr, (x0c + 26 * u + (0 if prim else 16 * u), yy + j * line_h), t, fo_l, ink, tracking=0.02)
                 yy += hh + 3 * u
     xr = ox + sw
-    _texto(dr, (xr, by0), f"Relieve: {credito_dem}" + ("" if (textura or geologia) else f" · Cobertura: Esri {anio_lc}") + (f" · Curvas cada {curvas} m" if curvas else ""), _f("Poppins-Light.ttf", 9.2 * u), (96, 86, 62), tracking=0.05, anchor="r")
-    _texto(dr, (xr, by0 + 17 * u), (f"Geología: SGN, hoja 1:50 000 {h0.get('geo', ('',))[0] if h0.get('geo') else ''} (IGME-BRGM-INYPSA, 2007-2010) · Nombres: GeoNames y OSM" if geologia else "Textura: hoja topográfica 1:50 000 (DMA/NIMA, 1989; Biblioteca PCL, UT Austin)" if textura else "Nombres: GeoNames y OpenStreetMap · Marco: hoja 1:50 000"), _f("Poppins-Light.ttf", 9.2 * u), (96, 86, 62), tracking=0.05, anchor="r")
+    _texto(dr, (xr, by0), f"Relieve: {credito_dem}" + ("" if (textura or geologia or geomorfologia) else f" · Cobertura: Esri {anio_lc}") + (f" · Curvas cada {curvas} m" if curvas else ""), _f("Poppins-Light.ttf", 9.2 * u), (96, 86, 62), tracking=0.05, anchor="r")
+    _texto(dr, (xr, by0 + 17 * u), (f"Geología: SGN, hoja 1:50 000 {h0.get('geo', ('',))[0] if h0.get('geo') else ''} (IGME-BRGM-INYPSA, 2007-2010) · Nombres: GeoNames y OSM" if geologia else f"Geomorfología: SGN, hoja 1:100 000 {(__import__('geomorfologia_hoja').cuadrante(codigo) or ('',''))[0]} (IGME-BRGM-INYPSA, 2002-2010) · Nombres: GeoNames y OSM" if geomorfologia else "Textura: hoja topográfica 1:50 000 (DMA/NIMA, 1989; Biblioteca PCL, UT Austin)" if textura else "Nombres: GeoNames y OpenStreetMap · Marco: hoja 1:50 000"), _f("Poppins-Light.ttf", 9.2 * u), (96, 86, 62), tracking=0.05, anchor="r")
     _texto(dr, (xr, by0 + 34 * u), "Diseño estilo pergamino · Elaboración: @Elisaury Suarez", _f("Poppins-Light.ttf", 9.2 * u), (96, 86, 62), tracking=0.05, anchor="r")
     im.save(salida, quality=calidad_jpg, subsampling=0, dpi=(300, 300)); print("listo:", salida, im.size)
     if mostrar:

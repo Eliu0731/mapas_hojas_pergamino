@@ -6,10 +6,12 @@ Tres variantes (`mapa_hoja_colab.ipynb`, sin GPU):
 - **pergamino + nombres**: relieve, agua, ríos y nombres (GeoNames + OpenStreetMap) sin solaparse.
 - **textura de la hoja impresa**: GeoPDF de la Biblioteca PCL (UT Austin) georreferenciado y sombreado con el DTM.
 - **geología (SGN 1:50 000)**: color de cada unidad de la hoja geológica del SGN sobre el relieve, con contactos y leyenda.
+- **geomorfología (SGN 1:100 000)**: formaciones superficiales (coluviones, abanicos, terrazas, fondos de dolina…) de la hoja geomorfológica del SGN sobre el relieve, con leyenda de las que aparecen en la hoja.
 
 ```python
 from mapa_hoja import generar_hoja
-generar_hoja("Jarabacoa", dem15="gem15", ancho=6000, geologia=True)   # cualquier hoja por nombre o código: "6073 II"
+generar_hoja("Jarabacoa", dem15="gem15", ancho=6000, geologia=True)
+generar_hoja("Polo", dem15="gem15", ancho=6000, geomorfologia=True)   # cuadrante 1:100 000 5970 (cubre 4 hojas)   # cualquier hoja por nombre o código: "6073 II"
 ```
 
 **Calidad:** en Colab se elige con `CALIDAD` (borrador 3000 px, normal 6000, alta 9000, máxima 12000; `ANCHO_MANUAL` la reemplaza). En Python: `ancho=` y `calidad_jpg=`. Más píxeles tardan más y gastan más RAM (≈2 GB a 3000 px, ≈3,7 GB a 6000, ≈6,5 GB a 9000, ≈10 GB a 12000). El DEM de 15 m fija el detalle real del relieve; por encima de ~6000 px ganan nitidez las líneas, los nombres y los ríos.
@@ -27,6 +29,7 @@ El notebook clona este repositorio solo y lee el DTM de 15 m de **GEM-15 (Google
 - `hojas.py`, `catalogo.json`, `catalogo_utexas.py` — listado de las 121 hojas y cálculo automático de su marco desde el GeoPDF.
 - `geo_sgn50.json` — hojas con geología 1:50 000 del SGN (104 de 121) y su nombre de archivo.
 - `mapa_hoja.py` — generador de la hoja (`generar_hoja`, hoja `Polo` 5970-III incluida).
+- `geomorfologia_hoja.py` — lee la hoja geomorfológica 1:100 000 del SGN (34 cuadrantes; el mapa va como imágenes): georreferencia con las marcas de grados y clasifica por el color exacto de la leyenda «Formaciones superficiales».
 - `geologia_hoja.py` — lee la hoja geológica del SGN (PDF vectorial): georreferencia con su cuadrícula kilométrica, lee la leyenda y rasteriza los colores.
 - `georef_hoja.py` — georreferencia GeoPDF topográficos (datum NAS/NAR/WGE).
 - `mapa_pergamino.py`, `mapa_hipso.py`, `mapa_cobertura.py` — motor de relieve, texto y datos.
@@ -34,6 +37,8 @@ El notebook clona este repositorio solo y lee el DTM de 15 m de **GEM-15 (Google
 
 ## Límites
 - La geología reproduce solo el color de relleno; no las tramas ni los símbolos (fallas, buzamientos). Varias unidades cuaternarias comparten color en el original.
+- Geomorfología: el datum se asume WGS84 (puede haber ~100 m de desplazamiento); no se dibujan fallas ni escarpes; en algunos cuadrantes la leyenda y el mapa usan paletas distintas o el formato cambia y el programa lo avisa (ver la lista siguiente). Hoja probada de punta a punta: Polo (cuadrante 5970).
+- Geomorfología, cuadrantes que el lector procesa bien (12 de 34, probados el 7-dic-2026): 5871, 5873, 5874, 5875, 5969, 5970, 5971, 5973, 5974, 6174, 6273 y 6472. En los otros 22 el SGN usó una paleta distinta en mapa y leyenda, o el marco/leyenda tiene otro formato, y la capa se rechaza con un aviso. Solo se verificó a ojo la hoja Polo (5970).
 - La geología está probada con Polo (5970-III) y Jarabacoa (6073-II); las leyendas del SGN tienen dos formatos y otras hojas pueden fallar (el error lo dice). 17 hojas no tienen PDF geológico con el nombre esperado: pasa `pdf_geologia=`.
 - Las zonas sin color propio en la leyenda (p. ej. trazas de falla) toman la unidad vecina.
 - Los nombres vienen de GeoNames y OpenStreetMap, no de la hoja impresa.
