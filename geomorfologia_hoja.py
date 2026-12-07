@@ -153,7 +153,7 @@ def _leyenda(pg, dr, marco):
             for l in cuerpo:
                 if l in fila: continue
                 if l[0] >= r.x1 and l[0] - r.x1 < 40 and 0 <= l[1] - y_ult < 7 and l[1] > fila[0][1]: txt += " " + l[4]; y_ult = l[3]
-        txt = re.sub(r"^\s*" + re.escape(letra) + r"\s+", "", txt.strip(), flags=re.I)
+        txt = re.sub(r"^\s*" + re.escape(letra) + r"\.?\s+", "", txt.strip(), flags=re.I)
         g = [t for y, t in grupos if y < r.y0]
         out.setdefault(_k(f), dict(color=_k(f), unidades=[], textos={}, grupo=g[-1] if g else "", y=r.y0))
         e = out[_k(f)]
