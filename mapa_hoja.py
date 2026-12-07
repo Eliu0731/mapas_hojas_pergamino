@@ -132,17 +132,19 @@ def reunir_nombres(bbox, trabajo, T4):
     for e in d.get("elements", []):
         t = e.get("tags", {}); nom = (t.get("name") or "").strip()
         if not nom or nom.lower().startswith(_RUIDO) or "(" in nom: continue
+        trazo = None
         if e["type"] == "node": lo, la = e["lon"], e["lat"]
         else:
             g = e.get("geometry") or []
             if not g: continue
             lo, la = g[len(g) // 2]["lon"], g[len(g) // 2]["lat"]
+            if len(g) > 1: trazo = [(q["lon"], q["lat"]) for q in g]
         if not (lo0 <= lo <= lo1 and la0 <= la <= la1): continue
         pl, na, ww = t.get("place"), t.get("natural"), t.get("waterway")
         cl = ("pueblo" if pl in ("town", "city") else "paraje" if pl else "cumbre" if na in ("peak", "hill") else "relieve" if na in ("saddle", "valley", "ridge", "cave_entrance")
               else "agua" if na in ("water", "spring") else "rio" if ww else None)
         if cl == "pueblo" and e["type"] == "node" and pl == "town": cl = "pueblo"
-        if cl: items.append(dict(nombre=_bonito(nom), lon=lo, lat=la, clase=cl, pop=0, fuente="OSM"))
+        if cl: items.append(dict(nombre=_bonito(nom), lon=lo, lat=la, clase=cl, pop=0, fuente="OSM", trazo=trazo))
     # duplicados: GeoNames manda; OSM solo suma lo que falta
     fin = []
     for it in items:
@@ -151,6 +153,7 @@ def reunir_nombres(bbox, trabajo, T4):
         if dup:
             if it["pop"] > dup["pop"]: dup["pop"] = it["pop"]
             if it["clase"] == "ciudad": dup["clase"] = "ciudad"
+            if it.get("trazo") and dup["clase"] == "rio" and not dup.get("trazo"): dup["trazo"] = it["trazo"]
             continue
         fin.append(it)
     return fin
@@ -238,9 +241,90 @@ def _curvas(Pu, inter, indice, u):
     return fino.astype(np.float32), grueso.astype(np.float32), z
 
 
+
+# ------------------------------------------------------------------ etiquetas
+GRUPOS_ETIQUETAS = {"poblados": ("ciudad", "pueblo"), "parajes": ("paraje",), "picos": ("cumbre",), "sierras": ("sierra", "relieve"),
+                    "rios": ("rio",), "agua": ("agua",), "sabanas": ("sabana",)}
+
+
+class _GrafoRios:
+    """Red de ríos dibujada (segmento celda -> celda aguas abajo) como grafo, para rotular un río siguiendo su curso."""
+    def __init__(s, segs, a_px):
+        from scipy.spatial import cKDTree
+        r0, c0, r1, c1, acc = segs; s.id = {}; pts = []; s.down = {}; s.up = {}; s.acc = {}
+        def nid(r, c):
+            k = (float(r), float(c)); i = s.id.get(k)
+            if i is None: i = s.id[k] = len(pts); pts.append(a_px(r, c))
+            return i
+        for a, b, c, d, ac in zip(r0, c0, r1, c1, acc):
+            i = nid(a, b); j = nid(c, d); s.down[i] = j; s.up.setdefault(j, []).append(i); s.acc[i] = float(ac)
+        s.px = np.array(pts, np.float64); s.kd = cKDTree(s.px)
+
+    def cerca(s, x, y, radio):
+        d, i = s.kd.query((x, y)); return int(i) if d <= radio else None
+
+    def cadena(s, k):
+        """Cauce principal que pasa por el nodo k: aguas arriba por el afluente de mayor área, aguas abajo hasta la desembocadura."""
+        aba = []; cur = k; vis = {k}
+        while cur in s.down and len(aba) < 20000:
+            cur = s.down[cur]
+            if cur in vis: break
+            vis.add(cur); aba.append(cur)
+        arr = []; cur = k
+        while s.up.get(cur) and len(arr) < 20000:
+            cur = max(s.up[cur], key=lambda q: s.acc.get(q, 0.0))
+            if cur in vis: break
+            vis.add(cur); arr.append(cur)
+        return arr[::-1] + [k] + aba, len(arr)
+
+    def curva(s, k, sigma_px):
+        """Curva suave del cauce, remuestreada a 1 px: (xs, ys, posición de k, ids de nodos)."""
+        from scipy.ndimage import gaussian_filter1d
+        ids, ik = s.cadena(k); P = s.px[ids]
+        if len(P) < 2: return None
+        d = np.hypot(*np.diff(P, axis=0).T); step = max(float(d.mean()), 1e-6); sg = max(1.0, sigma_px / step)
+        xs = gaussian_filter1d(P[:, 0], sg, mode="nearest"); ys = gaussian_filter1d(P[:, 1], sg, mode="nearest")
+        d = np.hypot(np.diff(xs), np.diff(ys)); sa = np.concatenate([[0.0], np.cumsum(d)])
+        g = np.arange(0.0, sa[-1], 1.0)
+        if len(g) < 3: return None
+        return np.interp(g, sa, xs), np.interp(g, sa, ys), int(sa[ik]), ids
+
+
+def _avance(txt, fo, tracking):
+    tmp = ImageDraw.Draw(Image.new("L", (10, 10))); tr = tracking * fo.size
+    return [tmp.textlength(ch, font=fo) for ch in txt], tr
+
+
+def _texto_curvo(txt, fo, tracking, xs, ys, lift, max_giro=118.0, max_paso=30.0):
+    """Máscara 'L' con txt colocado letra a letra sobre la polilínea (xs, ys; paso de 1 px), apoyado sobre la línea.
+    Devuelve (máscara, x0, y0) o None si la curva es demasiado cerrada para leerse."""
+    adv, tr = _avance(txt, fo, tracking); n = len(xs); S = int(fo.size * 1.7) + 6; d = max(3.0, 0.55 * fo.size)
+    pos = []; ang = []; s_ = 0.0
+    for ch, a in zip(txt, adv):
+        sc = s_ + a / 2; s_ += a + tr
+        i0, i1 = int(max(0, sc - d)), int(min(n - 1, sc + d))
+        if i1 - i0 < 2: return None
+        tx, ty = xs[i1] - xs[i0], ys[i1] - ys[i0]; nn = math.hypot(tx, ty)
+        if nn < 1e-6: return None
+        tx, ty = tx / nn, ty / nn; i = int(min(n - 1, max(0, round(sc))))
+        pos.append((xs[i] + ty * lift, ys[i] - tx * lift)); ang.append(math.degrees(math.atan2(-ty, tx)))
+    if len(ang) > 1:
+        da = np.diff(np.unwrap(np.radians(ang))); da = np.degrees(da)
+        if np.abs(da).max() > max_paso or abs(da.sum()) > max_giro: return None
+    gl = []; x0 = y0 = 1e9; x1 = y1 = -1e9
+    for ch, (px, py), a in zip(txt, pos, ang):
+        x0 = min(x0, px - S / 2); y0 = min(y0, py - S / 2); x1 = max(x1, px + S / 2); y1 = max(y1, py + S / 2)
+    x0 = int(math.floor(x0)); y0 = int(math.floor(y0)); lay = Image.new("L", (int(x1 - x0) + 2, int(y1 - y0) + 2), 0)
+    for ch, (px, py), a in zip(txt, pos, ang):
+        if ch.strip() == "": continue
+        g = Image.new("L", (S, S), 0); ImageDraw.Draw(g).text((S / 2, S / 2), ch, font=fo, fill=255, anchor="mm")
+        g = g.rotate(a, resample=Image.BICUBIC); lay.paste(255, (int(round(px - S / 2 - x0)), int(round(py - S / 2 - y0))), g)
+    return lay, x0, y0
+
+
 def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, salida=None, trabajo="trabajo_hoja", ancho=6000, exageracion=1.6,
                  umbral_rios_km2=1.5, nombres=True, anio_lc=2024, credito_dem=None, mostrar=True,
-                 curvas=None, indice=5, textura=False, pdf=None, mezcla_color=0.18, geologia=False, pdf_geologia=None, calidad_jpg=95):
+                 curvas=None, indice=5, textura=False, pdf=None, mezcla_color=0.18, geologia=False, pdf_geologia=None, calidad_jpg=95, etiquetas=None):
     h0 = HOJAS.get(nombre, {})
     if not h0 and not bbox:                                                      # cualquier hoja del catálogo de la Biblioteca PCL (UT Austin)
         import hojas
@@ -395,6 +479,45 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
         hw = max(1, int(1.0 * u)); mrg = max(2, int(3.0 * u))
         orden = {"ciudad": 0, "sierra": 1, "pueblo": 2, "cumbre": 3, "rio": 4, "agua": 5, "paraje": 6, "relieve": 7, "sabana": 8}
         its = sorted(reunir_nombres(bbox, trabajo, T4), key=lambda it: (orden[it["clase"]], -it["pop"], it["nombre"])) if nombres else []
+        if etiquetas is not None:                                                  # solo los grupos pedidos: poblados, parajes, picos, sierras, rios, agua, sabanas
+            gs = [etiquetas] if isinstance(etiquetas, str) else list(etiquetas); mal = [g for g in gs if g not in GRUPOS_ETIQUETAS]
+            if mal: raise ValueError(f"etiquetas desconocidas {mal}; usa {list(GRUPOS_ETIQUETAS)}")
+            ok_cl = {c for g in gs for c in GRUPOS_ETIQUETAS[g]}; its = [it for it in its if it["clase"] in ok_cl]
+        grafo = None
+        if segs is not None and len(segs[0]):
+            try: grafo = _GrafoRios(segs, lambda r, c: P2(X0 + c * cs, Y1 - r * cs))
+            except Exception as e: print("  sin rotulado curvo de ríos:", repr(e)[:80])
+        usados = {}; mpx = wm / Ws                                                 # nombre -> nodos del río ya rotulado; metros por píxel
+        def _nodo_rio(it, cx, cy):                                                 # nodo de la red dibujada más cercano al río (a su trazo OSM si lo hay)
+            pts = [(cx, cy)]
+            if it.get("trazo"):
+                pts = [P2(*T4.transform(lo, la)) for lo, la in it["trazo"]]; pts = [q for q in pts if ox < q[0] < ox + sw and oy < q[1] < oy + sh] or pts
+            d, i = grafo.kd.query(np.array(pts)); ok_ = np.flatnonzero(d <= (600.0 if it.get("trazo") else 1000.0) / mpx)      # los puntos de GeoNames son aproximados
+            if not len(ok_): return None
+            mid = (len(pts) - 1) / 2; j = ok_[np.argmin(np.abs(ok_ - mid))]; return int(i[j])
+        def rio_curvo(nom, cx, cy, it):                                            # None = ya rotulado; True/False = colocado o no
+            if grafo is None: return False
+            k = _nodo_rio(it, cx, cy)
+            if k is None: return False
+            if k in usados.get(nom, ()): return None
+            for esc in (1.0, 0.85, 0.7, 0.55):
+                fo = _f("Gelasio-Italic.ttf", 10.4 * u * esc); adv, tr = _avance(nom, fo, 0.06); tw = int(sum(adv) + tr * (len(nom) - 1)) + 2
+                cv = grafo.curva(k, 0.6 * fo.size)
+                if cv is None: continue
+                xs, ys, sc, ids = cv
+                if len(xs) < tw + 4: continue
+                for f_ in (0, .2, -.2, .4, -.4, .65, -.65, 1.0, -1.0, 1.5, -1.5, 2.2, -2.2):
+                    s0 = int(sc - tw / 2 + f_ * tw)
+                    if s0 < 0 or s0 + tw >= len(xs): continue
+                    sx, sy = xs[s0:s0 + tw], ys[s0:s0 + tw]
+                    if sx[-1] < sx[0]: sx, sy = sx[::-1], sy[::-1]
+                    r = _texto_curvo(nom, fo, 0.06, sx, sy, 0.32 * fo.size + 1.6 * u)
+                    if r is None: continue
+                    lay, x0, y0 = r; rt = probar(lay, x0, y0, mrg)
+                    if rt is None: continue
+                    fijar(rt); tc, hl = tintas(float(sx[len(sx) // 2]), float(sy[len(sy) // 2]), True); pintar(lay, x0, y0, tc, hl, hw)
+                    usados.setdefault(nom, set()).update(ids); return True
+            return False
         gz = ndi.gaussian_filter(P["z0"], 3.0); gy, gx = np.gradient(gz, cs)
         def grad_en(x, y, sig=None):
             j, i = int((x - X0) / cs), int((Y1 - y) / cs)
@@ -463,6 +586,11 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
             elif cl in ("rio", "agua", "relieve", "sierra", "sabana"):
                 est = {"rio": (10.4, 0.06), "agua": (10.6, 0.10), "relieve": (10.2, 0.05), "sierra": (21.0, 0.30), "sabana": (10.0, 0.22)}[cl]
                 txt = nom.upper() if cl == "sierra" else nom
+                if cl == "rio":                                                    # sobre el curso del río, en curva
+                    rc = rio_curvo(nom, cx, cy, it)
+                    if rc is None: continue
+                    if not rc: omitidos.append(nom); continue                      # sin tramo dibujado donde rotularlo: mejor no ponerlo que ponerlo suelto
+                    ok = True
                 if cl == "rio": a0 = plana(ang_flujo(it["x"], it["y"]))
                 elif cl == "sierra": a0 = plana(ang_curva(it["x"], it["y"]))
                 else: a0 = 0.0
@@ -471,6 +599,7 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
                 if cl == "sabana": tc, hl = ((70, 78, 40), (250, 245, 225)) if lum(cx, cy) >= 108 else ((240, 240, 205), (24, 26, 12))
                 fo = _f("Gelasio-Italic.ttf", est[0] * u); nx, ny = -math.sin(math.radians(a0)), -math.cos(math.radians(a0))
                 for esc in (1.0, 0.85, 0.7, 0.55):
+                    if ok: break
                     fo = _f("Gelasio-Italic.ttf", est[0] * u * esc); lay = mh._capa_texto(txt, fo, est[1], a0); tw, th = lay.size
                     offs = [0] if cl in ("sierra", "sabana") else [0, 1, -1, 2, -2]
                     cand = [(dl * 0.55 * lay.width * (1 if abs(a0) < 80 else 0.6), dn) for dn in offs for dl in (0, 0.4, -0.4, 0.8, -0.8)] if cl in ("rio", "agua", "relieve") else \

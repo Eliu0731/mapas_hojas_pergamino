@@ -14,6 +14,8 @@ generar_hoja("Jarabacoa", dem15="gem15", ancho=6000, geologia=True)   # cualquie
 
 **Calidad:** en Colab se elige con `CALIDAD` (borrador 3000 px, normal 6000, alta 9000, máxima 12000; `ANCHO_MANUAL` la reemplaza). En Python: `ancho=` y `calidad_jpg=`. Más píxeles tardan más y gastan más RAM (≈2 GB a 3000 px, ≈3,7 GB a 6000, ≈6,5 GB a 9000, ≈10 GB a 12000). El DEM de 15 m fija el detalle real del relieve; por encima de ~6000 px ganan nitidez las líneas, los nombres y los ríos.
 
+**Etiquetas:** en Colab, `ETIQUETAS` ofrece «todas», «solo picos y montañas», «solo ríos y agua», «solo poblados» o «elegir con casillas». En Python: `etiquetas=["picos", "sierras"]` (grupos: `poblados`, `parajes`, `picos`, `sierras`, `rios`, `agua`, `sabanas`). Los nombres de ríos van en curva, sobre el cauce dibujado; si un río no tiene tramo dibujado donde rotularlo, se omite.
+
 ## Abrir en Colab
 - [Hoja 1:50 000 (pergamino · textura · geología)](https://colab.research.google.com/github/Eliu0731/mapas_hojas_pergamino/blob/main/mapa_hoja_colab.ipynb)
 - [Provincias en pergamino](https://colab.research.google.com/github/Eliu0731/mapas_hojas_pergamino/blob/main/mapa_pergamino_colab.ipynb)
