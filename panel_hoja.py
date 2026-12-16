@@ -34,6 +34,38 @@ def dem_drive(ruta=""):
     return "dem15_local.tif"
 
 
+def id_drive(txt):
+    """ID de un archivo de Google Drive a partir de su enlace (…/file/d/ID/…, …?id=ID) o del ID solo; None si no lo es."""
+    import re
+    t = txt.strip()
+    m = re.search(r"/file/d/([A-Za-z0-9_-]{20,})", t) or re.search(r"[?&]id=([A-Za-z0-9_-]{20,})", t)
+    if m: return m.group(1)
+    return t if re.fullmatch(r"[A-Za-z0-9_-]{25,}", t) and not os.path.exists(t) else None
+
+
+def bajar_drive(fid):
+    """Baja un archivo de Drive por su ID a Colab (una vez; luego usa la copia). Primero como enlace compartido (gdown);
+    si es privado, con tu cuenta de Google (te pide permiso una vez). Devuelve la ruta local (.zip, .gpkg o .shp según su contenido)."""
+    hecho = glob.glob(f"rios_drive_{fid}.*")
+    if hecho: return hecho[0]
+    tmp = f"rios_drive_{fid}.tmp"
+    try:
+        import gdown
+        gdown.download(id=fid, output=tmp, quiet=True)
+    except Exception: pass
+    if not os.path.exists(tmp) or os.path.getsize(tmp) < 1000 or open(tmp, "rb").read(15).lower().startswith(b"<!doctype html"):
+        from google.colab import auth
+        from googleapiclient.discovery import build
+        from googleapiclient.http import MediaIoBaseDownload
+        auth.authenticate_user(); srv = build("drive", "v3")
+        with open(tmp, "wb") as fh:
+            dl = MediaIoBaseDownload(fh, srv.files().get_media(fileId=fid, supportsAllDrives=True)); fin = False
+            while not fin: _, fin = dl.next_chunk()
+    cab = open(tmp, "rb").read(16)
+    ext = ".zip" if cab.startswith(b"PK") else ".gpkg" if cab.startswith(b"SQLite format 3") else ".shp"
+    os.replace(tmp, f"rios_drive_{fid}{ext}"); return f"rios_drive_{fid}{ext}"
+
+
 def rios_capa(ruta="", nombre="rios_geoside"):
     """Ruta local de la capa propia de ríos (.gpkg, .shp o un .zip que los traiga): la escrita (archivo o carpeta), o la que
     encuentre en Colab (/content y sus subcarpetas) y luego en Drive (lo monta): primero por nombre (rios_geoside, también
@@ -56,6 +88,8 @@ def rios_capa(ruta="", nombre="rios_geoside"):
                 return os.path.join("rios_capa", min(dentro, key=lambda n: (not n.lower().endswith(".gpkg"), len(n))))
         return a
     if ruta:
+        fid = id_drive(ruta)
+        if fid: return abrir(bajar_drive(fid))
         if ruta.startswith("/content/drive") and not os.path.isdir("/content/drive"):
             from google.colab import drive; drive.mount("/content/drive")
         if os.path.exists(ruta): return abrir(ruta)
@@ -137,10 +171,11 @@ def mostrar(carpeta="salidas_hoja"):
     n_rios = W.BoundedFloatText(value=1.5, min=0.1, max=50, step=0.1, description="Ríos desde (km²)", layout=ancho("260px"), style=est)
     dd_rios = W.Dropdown(options=[("Mi capa de ríos (Geoside u otra)", "propia"), ("Calculados del relieve (DEM)", "dem")], value="propia",
                          description="Ríos", layout=ancho(), style=est)
-    t_rios = W.Text(description="Archivo de ríos", placeholder="vacío = buscar rios_geoside (.gpkg o .zip) en Colab y en Drive", layout=ancho(), style=est)
+    _ult = os.path.expanduser("~/.rios_hoja.txt")                                # el último enlace o ruta que funcionó (vale mientras dure la sesión de Colab)
+    t_rios = W.Text(value=open(_ult).read().strip() if os.path.exists(_ult) else "", description="Archivo de ríos", placeholder="enlace de Drive, ruta, o vacío = buscar rios_geoside en Colab y Drive", layout=ancho(), style=est)
     t_rios_c = W.Text(value="NOMBRE", description="Campo del nombre", layout=ancho("300px"), style=est)
     rios_lbl = W.HTML("<span style='font:12px sans-serif;color:#555'>Con tu capa se dibujan tus ríos y se rotulan con su nombre (sin «Canal» ni «Cauce abandonado»). "
-                      "Sube el archivo a Colab (carpeta de archivos) o déjalo en tu Drive.</span>")
+                      "Pega aquí el enlace de Drive del archivo (.zip o .gpkg), escribe su ruta, o déjalo vacío para buscarlo en Colab y en tu Drive.</span>")
     caja_rios = W.VBox([rios_lbl, t_rios, t_rios_c])
     capas = [("Pueblos", "poblados"), ("Parajes", "parajes"), ("Picos", "picos"), ("Montañas", "sierras"), ("Ríos", "rios"), ("Agua", "agua"), ("Sabanas", "sabanas")]
     cbs = {g: W.Checkbox(value=True, description=d, indent=False, layout=W.Layout(width="110px")) for d, g in capas}
@@ -221,7 +256,9 @@ def mostrar(carpeta="salidas_hoja"):
                 rios = None
                 if dd_rios.value == "propia" and v != "textura":
                     prog(0.02, "Buscando tu capa de ríos…"); rios = rios_capa(t_rios.value.strip())
-                    if rios: print("Ríos de tu capa:", rios)
+                    if rios:
+                        print("Ríos de tu capa:", os.path.basename(rios))
+                        if t_rios.value.strip(): open(_ult, "w").write(t_rios.value.strip())
                     else: print("⚠ No encontré tu capa de ríos (rios_geoside .gpkg o .zip en la carpeta de Colab o en Drive): "
                                 "los ríos se calculan del relieve. Escribe la ruta en «Archivo de ríos» o sube el archivo.")
                 etq_sel = [g for g, cb in cbs.items() if cb.value]
