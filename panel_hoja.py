@@ -34,11 +34,29 @@ def dem_drive(ruta=""):
     return "dem15_local.tif"
 
 
+# Orden de recarga: primero los módulos de los que dependen los demás. Así un «git pull» se
+# aplica entero aunque no reinicies el entorno de Colab (si no, quedaba en memoria un
+# mapa_pergamino viejo y fallaba con «_relieve() got an unexpected keyword argument»).
+_ORDEN = ("gem15", "hojas", "catalogo_utexas", "georef_hoja", "mapa_cobertura", "mapa_poster",
+          "mapa_hipso", "mapa_rios", "mapa_pergamino", "estilos_relieve", "geologia_hoja",
+          "geomorfologia_hoja", "mapa_elevado", "mapa_hoja")
+
+
+def recargar_modulos():
+    import importlib, sys
+    import estilos_relieve, mapa_hoja                                     # noqa: F401 (garantiza que existan)
+    raiz = os.path.dirname(os.path.abspath(__file__))
+    for nombre in _ORDEN:
+        m = sys.modules.get(nombre)
+        if m is not None and os.path.dirname(os.path.abspath(getattr(m, "__file__", "") or "")) == raiz:
+            importlib.reload(m)
+
+
 def mostrar(carpeta="salidas_hoja"):
     import ipywidgets as W
     from IPython.display import display, Image as IPImage, clear_output
-    import importlib, mapa_hoja, estilos_relieve
-    importlib.reload(estilos_relieve); importlib.reload(mapa_hoja)            # usa la versión recién descargada
+    recargar_modulos()                                                       # usa la versión recién descargada
+    import mapa_hoja
     est = {"description_width": "130px"}
     ancho = lambda w="460px": W.Layout(width=w)        # un Layout propio por control
     menu = hojas_menu()

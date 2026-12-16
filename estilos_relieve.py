@@ -184,7 +184,10 @@ def relieve_estilo(P, estilo="eduard", exag=1.6, P_nativo=None, sobremuestreo=1.
     Q = P_nativo if P_nativo is not None else P
     forma = P["z0"].shape
     if ESTILOS[estilo] is None:                                             # pergamino: su sombreado multidireccional de siempre + luz ambiental
-        from mapa_pergamino import _relieve
+        import inspect, importlib, mapa_pergamino
+        if "sombra" not in inspect.signature(mapa_pergamino._relieve).parameters:
+            importlib.reload(mapa_pergamino)                                # quedaba en memoria una versión vieja
+        _relieve = mapa_pergamino._relieve
         col = _relieve(P, exag, sombra=kw.get("sombra", 0.6))                 # sombras algo más claras que en el pergamino de provincias
         amb, cre, gmin = kw.get("ambiente", 0.20), kw.get("crestas", 0.10), kw.get("gris_min", 0.17)
         if amb > 0 or cre > 0:
