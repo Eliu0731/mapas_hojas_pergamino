@@ -157,6 +157,7 @@ def reunir_nombres(bbox, trabajo, T4):
               else "agua" if na in ("water", "spring") else "rio" if ww else None)
         if cl == "pueblo" and e["type"] == "node" and pl == "town": cl = "pueblo"
         if cl: items.append(dict(nombre=_bonito(nom), lon=lo, lat=la, clase=cl, pop=0, fuente="OSM", trazo=trazo))
+    items = _corregir_nombres(items, bbox)
     # duplicados: GeoNames manda; OSM solo suma lo que falta
     fin = []
     for it in items:
@@ -175,6 +176,30 @@ def reunir_nombres(bbox, trabajo, T4):
             continue
         fin.append(it)
     return fin
+
+
+def _corregir_nombres(items, bbox, radio_km=3.0):
+    """Correcciones de la autora (correcciones_nombres.json): cambia el nombre que traen GeoNames u OSM («Monte Mogote» -> «Loma Novillero»)
+    y lo pone en su cima. Solo toca los nombres de la lista que estén a menos de `radio_km` del punto corregido; si ninguno llega, lo añade.
+    `cota` (opcional) fija la altura; si no, se toma del relieve (DEM)."""
+    f = os.path.join(os.path.dirname(os.path.abspath(__file__)), "correcciones_nombres.json")
+    if not os.path.exists(f): return items
+    try: cs = json.load(open(f, encoding="utf-8"))
+    except Exception as e: print("  correcciones_nombres.json ilegible:", repr(e)[:80]); return items
+    import unicodedata
+    lo0, la0, lo1, la1 = bbox; km = lambda a, b, c, d: math.hypot((a - c) * 111.32 * math.cos(math.radians(b)), (b - d) * 110.57)
+    exacto = lambda t: " ".join("".join(ch for ch in unicodedata.normalize("NFD", t.lower()) if unicodedata.category(ch) != "Mn").replace("-", " ").split())
+    for c in cs:
+        lo, la, nuevo = float(c["lon"]), float(c["lat"]), c["a"]; viejos = {exacto(n) for n in c.get("de", [])} | {exacto(nuevo)}
+        fam = _FAMILIA.get(c.get("clase", "cumbre"))                              # el paraje «Novillero» no es la «Loma Novillero»
+        hit = [it for it in items if exacto(it["nombre"]) in viejos and _FAMILIA.get(it["clase"]) == fam and km(it["lon"], it["lat"], lo, la) < radio_km]
+        if not hit and not (lo0 <= lo <= lo1 and la0 <= la <= la1): continue
+        if hit: items = [it for it in items if it not in hit[1:]]                # una sola etiqueta por cima
+        it = hit[0] if hit else dict(pop=0, fuente="corrección"); items += [] if hit else [it]
+        it.update(nombre=nuevo, lon=lo, lat=la, clase=c.get("clase", "cumbre"), trazo=None, pop=max(it.get("pop", 0), 1))
+        if c.get("cota") is not None: it["cota"] = float(c["cota"])
+        print(f"  nombre corregido: {nuevo}")
+    return items
 
 
 def _recortar_trazo(pts, bbox, margen=0.01):
@@ -795,7 +820,7 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
                 j, i = int(round((it["x"] - X0) / cs)), int(round((Y1 - it["y"]) / cs)); r_ = max(2, int(round(250 / cs)))
                 if 0 <= i < h2 and 0 <= j < w2:                                   # ajusta a la cota máxima cercana
                     i0, j0 = max(i - r_, 0), max(j - r_, 0); sub = P["z0"][i0:i + r_ + 1, j0:j + r_ + 1]; ii, jj = np.unravel_index(int(np.argmax(sub)), sub.shape)
-                    cota = float(sub[ii, jj]); cx, cy = P2(X0 + (j0 + jj + .5) * cs, Y1 - (i0 + ii + .5) * cs)
+                    cota = float(it.get("cota") or sub[ii, jj]); cx, cy = P2(X0 + (j0 + jj + .5) * cs, Y1 - (i0 + ii + .5) * cs)
                 else: continue
                 tr_ = 5.2 * u
                 tri = Image.new("L", (int(2 * tr_) + 2, int(2 * tr_) + 2), 0); ImageDraw.Draw(tri).polygon([(tr_, 0), (2 * tr_, 1.7 * tr_), (0, 1.7 * tr_)], fill=255)

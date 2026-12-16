@@ -94,3 +94,6 @@ Descarga: el panel descarga solo la hoja, en JPG o PNG (control «Formato»); el
 «Archivo de ríos» acepta el enlace de Google Drive del archivo (o su ID): lo baja una vez a Colab (gdown si está compartido con enlace; si no, con la cuenta de Google) y recuerda el último enlace que funcionó mientras dure la sesión.
 `ph.mostrar(rios="enlace de Drive o ruta")` deja fijo el archivo de ríos en «Archivo de ríos» (para ponerlo en tu copia del cuaderno sin publicarlo en el repositorio).
 El panel trae fijo el enlace de Drive de la capa de ríos de Geoside (`RIOS_DEFECTO` en panel_hoja.py), a pedido de la autora; el archivo debe seguir compartido con «cualquiera con el enlace».
+
+## Corregir nombres de lugares
+`correcciones_nombres.json` cambia nombres que vienen mal de GeoNames u OSM y los pone en su cima. Cada entrada lleva los nombres viejos (`de`), el nombre bueno (`a`), la clase (`cumbre`) y el punto `lon`/`lat` de la cima; `cota` es opcional (si falta, la altura sale del relieve). Ya trae, en Villa Altagracia, «Monte Siete Picos» → «Loma Siete Picos» y «Monte Mogote» → «Loma Novillero».

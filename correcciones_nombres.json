@@ -1,0 +1,8 @@
+[
+  {"de": ["Monte Siete Picos", "Siete Picos", "Loma Siete Picos"], "a": "Loma Siete Picos", "clase": "cumbre",
+   "lon": -70.16417, "lat": 18.73573, "hoja": "Villa Altagracia · 6172 II",
+   "nota": "Nombre corregido por @elisaurysuárez (GeoNames dice Monte Siete Picos). Cima: el punto más alto de la loma en el GEM-15 (unos 940 m)."},
+  {"de": ["Monte Mogote", "Loma Novillero"], "a": "Loma Novillero", "clase": "cumbre",
+   "lon": -70.18323, "lat": 18.71433, "hoja": "Villa Altagracia · 6172 II",
+   "nota": "Nombre corregido por @elisaurysuárez (GeoNames dice Monte Mogote). Cima: el punto más alto de la loma en el GEM-15 (unos 720 m)."}
+]

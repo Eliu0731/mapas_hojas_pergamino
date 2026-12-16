@@ -48,6 +48,7 @@ El notebook clona este repositorio solo y lee el DTM de 15 m de **GEM-15 (Google
 - `hojas.py`, `catalogo.json`, `catalogo_utexas.py` — listado de las 121 hojas y cálculo automático de su marco desde el GeoPDF.
 - `geo_sgn50.json` — hojas con geología 1:50 000 del SGN (104 de 121) y su nombre de archivo.
 - `mapa_hoja.py` — generador de la hoja (`generar_hoja`, hoja `Polo` 5970-III incluida).
+- `correcciones_nombres.json` — nombres corregidos por la autora (p. ej. Loma Siete Picos y Loma Novillero en Villa Altagracia), con el punto de su cima; la altura sale del relieve salvo que se indique `cota`.
 - `geomorfologia_hoja.py` — lee la hoja geomorfológica 1:100 000 del SGN (34 cuadrantes; el mapa va como imágenes): georreferencia con las marcas de grados y clasifica por el color exacto de la leyenda «Formaciones superficiales».
 - `geologia_hoja.py` — lee la hoja geológica del SGN (PDF vectorial): georreferencia con su cuadrícula kilométrica, lee la leyenda y rasteriza los colores.
 - `georef_hoja.py` — georreferencia GeoPDF topográficos (datum NAS/NAR/WGE).
