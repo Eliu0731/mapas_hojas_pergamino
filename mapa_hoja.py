@@ -79,6 +79,13 @@ def _norm(t):
     return " ".join(t.replace("-", " ").split())
 
 
+def _tipo_rio(t):
+    """Palabra de tipo de un curso de agua (río, arroyo, cañada, caño…), o '' si el nombre no la lleva."""
+    import unicodedata
+    p = "".join(ch for ch in unicodedata.normalize("NFD", t.lower()) if unicodedata.category(ch) != "Mn").split()
+    return p[0] if p and p[0] in ("rio", "arroyo", "canada", "cano", "riachuelo", "quebrada", "canal") else ""
+
+
 def _bonito(s):
     s = " ".join(s.split())
     if s.islower() or s.isupper():
@@ -155,7 +162,9 @@ def reunir_nombres(bbox, trabajo, T4):
     for it in items:
         x, y = T4.transform(it["lon"], it["lat"]); it["x"], it["y"] = x, y; k = _norm(it["nombre"])
         fam = _FAMILIA.get(it["clase"])                                           # un arroyo no es el pueblo que lleva su nombre (Arroyo Constanza / Constanza)
+        tp = _tipo_rio(it["nombre"])                                              # Río Juma y Arroyo Juma son dos cursos distintos: no se funden
         dup = next((o for o in fin if _norm(o["nombre"]) == k and _FAMILIA.get(o["clase"]) == fam and
+                    not (tp and _tipo_rio(o["nombre"]) and tp != _tipo_rio(o["nombre"])) and
                     (math.hypot(o["x"] - x, o["y"] - y) < 2500 or (it["clase"] == "rio" and o["clase"] == "rio" and _tocan(o.get("trazo"), it.get("trazo"))))), None)
         if dup:
             if it["pop"] > dup["pop"]: dup["pop"] = it["pop"]
@@ -295,9 +304,12 @@ class _GrafoRios:
     def cerca(s, x, y, radio):
         d, i = s.kd.query((x, y)); return int(i) if d <= radio else None
 
-    def cadena(s, k, confluencia=True):
+    def cadena(s, k, confluencia=True, guia=None):
         """Cauce que pasa por el nodo k: aguas arriba por el afluente de mayor área; aguas abajo hasta la desembocadura o,
-        con confluencia=True, hasta donde entra en un río mayor (allí el nombre ya no es suyo)."""
+        con confluencia=True, hasta donde entra en un río mayor (allí el nombre ya no es suyo).
+        guia (bool por nodo, cerca del trazo OSM del río): aguas arriba sigue la rama que va por su trazo aunque no sea la de
+        mayor área. El DEM de la hoja corta la cuenca alta de un río grande (el Yuna en Bonao) y un afluente (el Yuboa) puede
+        parecer mayor; sin esto el río principal subía por el afluente y su propio tramo quedaba libre para otro nombre."""
         aba = []; cur = k; vis = {k}
         while cur in s.down and len(aba) < 20000:
             nxt = s.down[cur]
@@ -306,15 +318,26 @@ class _GrafoRios:
             cur = nxt; vis.add(cur); aba.append(cur)
         arr = []; cur = k
         while s.up.get(cur) and len(arr) < 20000:
-            cur = max(s.up[cur], key=lambda q: s.acc.get(q, 0.0))
+            ops = s.up[cur]
+            if guia is not None and len(ops) > 1:                              # en la bifurcación: la rama que sigue el trazo (mirando ~60 nodos arriba)
+                dist, tol = guia; med = {q: s._media_arriba(q, dist) for q in ops}; q_ = min(med, key=med.get)
+                if med[q_] <= tol: ops = [q_]
+            cur = max(ops, key=lambda q: s.acc.get(q, 0.0))
             if cur in vis: break
             vis.add(cur); arr.append(cur)
         return arr[::-1] + [k] + aba, len(arr)
 
-    def curva(s, k, sigma_px, confluencia=True):
+    def _media_arriba(s, q, dist, n=60):
+        """Distancia media al trazo de los n nodos aguas arriba de q (por el afluente mayor)."""
+        ds = [dist[q]]; cur = q
+        while s.up.get(cur) and len(ds) < n:
+            cur = max(s.up[cur], key=lambda z: s.acc.get(z, 0.0)); ds.append(dist[cur])
+        return float(np.mean(ds))
+
+    def curva(s, k, sigma_px, confluencia=True, guia=None):
         """Curva suave del cauce, remuestreada a 1 px: (xs, ys, posición de k, ids de nodos, posición de cada nodo)."""
         from scipy.ndimage import gaussian_filter1d
-        ids, ik = s.cadena(k, confluencia); P = s.px[ids]
+        ids, ik = s.cadena(k, confluencia, guia); P = s.px[ids]
         if len(P) < 2: return None
         d = np.hypot(*np.diff(P, axis=0).T); step = max(float(d.mean()), 1e-6); sg = max(1.0, sigma_px / step)
         xs = gaussian_filter1d(P[:, 0], sg, mode="nearest"); ys = gaussian_filter1d(P[:, 1], sg, mode="nearest")
@@ -557,14 +580,16 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
             if it.get("trazo"):
                 pts = _pts_trazo(it); d, i = grafo.kd.query(pts); ok_ = np.flatnonzero(d <= 600.0 / mpx)
                 if not len(ok_): return None
-                lib = [j for j in ok_ if int(i[j]) not in ocupados]                 # mejor un tramo que no sea ya de otro río rotulado
+                aj = _ajeno(it["nombre"])
+                lib = [j for j in ok_ if int(i[j]) not in ocupados and not aj[int(i[j])]]   # mejor un tramo que no sea ya de otro río (rotulado o con trazo OSM)
                 mid = (len(pts) - 1) / 2; j = min(lib or list(ok_), key=lambda j: abs(j - mid)); return int(i[j])
-            c = _candidatos(cx, cy); return c[0] if c else None
-        def _candidatos(cx, cy):                                                   # punto de GeoNames (aproximado, a menudo en la desembocadura): nodos libres a <1 km,
+            c = _candidatos(cx, cy, _ajeno(it["nombre"])); return c[0] if c else None
+        def _candidatos(cx, cy, ajeno=None):                                                   # punto de GeoNames (aproximado, a menudo en la desembocadura): nodos libres a <1 km,
             d, i = grafo.kd.query((cx, cy), k=min(600, len(grafo.px)), distance_upper_bound=1000.0 / mpx)    # el cauce más grande y cercano primero
             sc = {}
             for dd, q in zip(np.atleast_1d(d), np.atleast_1d(i)):
                 if not np.isfinite(dd) or int(q) in ocupados: continue               # un arroyo no se rotula sobre el cauce de un río mayor ya rotulado
+                if ajeno is not None and ajeno[int(q)]: continue                     # ni sobre el trazo OSM de otro río (Yuboa sobre el Yuna en Bonao)
                 sc[int(q)] = grafo.acc.get(int(q), 0.0) * math.exp(-dd * mpx / 400.0)
             orden_ = sorted(sc, key=sc.get, reverse=True); out = []; vis = set()
             for q in orden_:                                                       # uno por cauce: descarta nodos de la cadena de uno ya elegido
@@ -572,13 +597,29 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
                 out.append(q); vis.update(grafo.cadena(q)[0])
                 if len(out) >= 4: break
             return out
+        tol_trazo = max(400.0 / mpx, 4.0)
+        def _guia(it):                                                             # (distancia de cada nodo de la red al trazo OSM del río, tolerancia); None sin trazo
+            if not it.get("trazo"): return None
+            if "_dist" not in it:
+                from scipy.spatial import cKDTree
+                it["_dist"], _ = cKDTree(_pts_trazo(it)).query(grafo.px)
+            return it["_dist"], tol_trazo
+        cache_ajeno = {}
+        def _ajeno(nom):                                                           # nodos que van por el trazo OSM de otro río con nombre: no son de este
+            k_ = _norm(nom)
+            if k_ not in cache_ajeno:
+                m = np.zeros(len(grafo.px), bool)
+                for o in its:
+                    if o["clase"] == "rio" and o.get("trazo") and _norm(o["nombre"]) != k_: m |= _guia(o)[0] <= tol_trazo
+                cache_ajeno[k_] = m
+            return cache_ajeno[k_]
         def _tramo(it, ids, k):
             """Índices [lo, hi] de la cadena que son de este río: cerca de su trazo OSM, o (sin trazo) toda la cadena,
             que ya termina donde el arroyo entra en un río mayor."""
             ik = ids.index(k)
             if not it.get("trazo"): return 0, len(ids) - 1
             from scipy.spatial import cKDTree
-            d, _ = cKDTree(_pts_trazo(it)).query(grafo.px[ids]); ok_ = d <= max(400.0 / mpx, 4.0)
+            dist, tol = _guia(it); ok_ = dist[ids] <= tol
             lo = hi = ik; hueco = 0
             for j in range(ik - 1, -1, -1):
                 hueco = 0 if ok_[j] else hueco + 1
@@ -592,7 +633,7 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
             return lo, hi
         def rio_curvo(nom, cx, cy, it):                                            # None = ya rotulado; True/False = colocado o no
             if grafo is None: return False
-            ks = [_nodo_rio(it, cx, cy)] if it.get("trazo") else _candidatos(cx, cy)
+            ks = [_nodo_rio(it, cx, cy)] if it.get("trazo") else _candidatos(cx, cy, _ajeno(nom))
             ks = [k for k in ks if k is not None]
             if not ks: return False
             if any(k in usados.get(nom, ()) for k in ks): return None
@@ -604,7 +645,7 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
             for esc in (1.0, 0.85, 0.7, 0.55):
                 rel = min(1.0, it.get("_acc", 0.0) / acc_max)                     # el río principal de la hoja, algo más grande
                 fo = _f("Gelasio-Italic.ttf", 10.4 * u * esc * (1 + 0.28 * rel ** 0.5)); adv, tr = _avance(nom, fo, 0.06); tw = int(sum(adv) + tr * (len(nom) - 1)) + 2
-                cv = grafo.curva(k, 0.6 * fo.size, confluencia=not it.get("trazo"))   # con trazo OSM manda el trazo; sin él, el arroyo acaba en la confluencia
+                cv = grafo.curva(k, 0.6 * fo.size, confluencia=not it.get("trazo"), guia=_guia(it))   # con trazo OSM manda el trazo; sin él, el arroyo acaba en la confluencia
                 if cv is None: continue
                 xs, ys, sc, ids, sn = cv; lo, hi = _tramo(it, ids, k)
                 s_lo, s_hi = int(sn[lo]), min(int(sn[hi]), len(xs) - 1)              # la etiqueta solo va sobre el tramo de este río
