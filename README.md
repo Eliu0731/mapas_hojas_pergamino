@@ -1,5 +1,7 @@
 # Mapas de hojas 1:50 000 en estilo pergamino
 
+[![Abrir en Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Eliu0731/mapas_hojas_pergamino/blob/main/mapa_hoja_colab.ipynb)
+
 Las **121 hojas topográficas** de República Dominicana (1:50 000; catálogo de la Biblioteca PCL, UT Austin) como losa de papel con relieve del DTM de 15 m, ríos, todos los nombres de la zona y, opcionalmente, la **geología del SGN**.
 
 Tres variantes (`mapa_hoja_colab.ipynb`, sin GPU):
