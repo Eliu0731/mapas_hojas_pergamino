@@ -79,6 +79,85 @@ def _red_propia(P, ruta, campo_orden="strahler", orden_min=1):
     return lin
 
 
+_GENERICOS = ("canal", "cauce abandonado", "cauce", "canada", "arroyo", "rio", "cano", "zanja", "drenaje", "acequia")
+
+
+def _sin_tilde(t):
+    import unicodedata
+    return "".join(ch for ch in unicodedata.normalize("NFD", str(t)) if unicodedata.category(ch) != "Mn").lower().strip()
+
+
+def _acumulacion(P, res_flujo=30.0):
+    """Área aportante (km²) en la rejilla gruesa de ≈30 m, como en _red_flujo, y el factor fg de esa rejilla."""
+    import pyflwdir
+    z = P["z0"]; h, w = z.shape; fg = max(1, int(round(res_flujo / P["cs"])))
+    hh, ww = h // fg * fg, w // fg * fg
+    zc = ndi.gaussian_filter(z[:hh, :ww].reshape(hh // fg, fg, ww // fg, fg).mean((1, 3)), 0.7)
+    dem = np.where(zc <= 0.5, -9999.0, zc).astype(np.float32)
+    flw = pyflwdir.from_dem(dem, nodata=-9999.0, outlets="edge")
+    return flw.upstream_area(unit="cell").astype(np.float64) * (P["cs"] * fg) ** 2 / 1e6, fg
+
+
+def red_capa(P, ruta, campo_nombre="NOMBRE", capa=None, paso_m=40.0):
+    """Ríos de una capa propia de líneas (gpkg/shp, cualquier CRS; p. ej. la hidrografía de Geoside) para una hoja.
+    Lee solo lo que cae en la rejilla P. Cada línea se densifica cada paso_m, se orienta aguas abajo (por el DEM) y lleva
+    el área aportante en cada vértice (km²) para el ancho: la del DEM, que crece aguas abajo, y nunca menos que la que
+    da su largo total por la ley de Hack (un río grande que entra de fuera de la hoja, como el Yuna, no sale fino).
+    Devuelve lista de dict: xs, ys (celdas de P), area (km² por vértice), nombre (o None), generico (True para «Canal»,
+    «Cauce abandonado»…: se dibujan pero no se rotulan), abandonado, canal."""
+    import pyogrio, geopandas as gpd
+    from shapely.geometry import box
+    info = pyogrio.read_info(ruta, layer=capa); crs = info["crs"]
+    bb = (P["X0"], P["Y1"] - P["h2"] * P["cs"], P["X0"] + P["w2"] * P["cs"], P["Y1"])
+    otro = bool(crs) and "32619" not in str(crs)
+    if otro: bb = tuple(gpd.GeoSeries([box(*bb)], crs=32619).to_crs(crs).total_bounds)
+    campos = list(info["fields"]); cn = next((c for c in campos if c.lower() == str(campo_nombre).lower()), None)
+    g = pyogrio.read_dataframe(ruta, layer=capa, bbox=bb, columns=[cn] if cn else [])
+    if otro: g = g.to_crs(32619)
+    L = g.length.to_numpy() / 1000.0
+    if cn and len(g):                                                                # largo de cada río con nombre: sus tramos de la capa a menos de 3 km unos de otros,
+        from shapely.ops import unary_union                                          # también fuera de la hoja (el Yuna viene partido por provincias)
+        noms = {v for v in g[cn].dropna().astype(str) if _sin_tilde(v) not in _GENERICOS}
+        pad = 40000.0; bb2 = (bb[0] - pad, bb[1] - pad, bb[2] + pad, bb[3] + pad) if not otro else \
+            tuple(gpd.GeoSeries([box(P["X0"] - pad, P["Y1"] - P["h2"] * P["cs"] - pad, P["X0"] + P["w2"] * P["cs"] + pad, P["Y1"] + pad)], crs=32619).to_crs(crs).total_bounds)
+        g2 = pyogrio.read_dataframe(ruta, layer=capa, bbox=bb2, columns=[cn])
+        if otro: g2 = g2.to_crs(32619)
+        g2 = g2[g2[cn].astype(str).isin(noms)]; largo = {}
+        for nm, sub in g2.groupby(g2[cn].astype(str)):
+            semilla = g[g[cn].astype(str) == nm].geometry; grupo = unary_union(list(semilla)); resto = list(sub.geometry)
+            for _ in range(30):
+                cerca = [q for q in resto if q.distance(grupo) <= 3000.0]
+                if not cerca: break
+                grupo = unary_union([grupo] + cerca); resto = [q for q in resto if q.distance(grupo) > 0.5]
+            largo[nm] = grupo.length / 1000.0
+        L = np.array([largo.get(str(v), l) if v is not None else l for v, l in zip(g[cn], L)])
+    acc, fg = _acumulacion(P); acc = ndi.maximum_filter(acc, 5)                      # el trazo dibujado no cae justo en la celda del cauce del DEM
+    z = P["z0"]; hc, wc = acc.shape
+    out = []
+    for n, (geo, lkm) in enumerate(zip(g.geometry, L)):
+        if geo is None or geo.is_empty: continue
+        nom = g[cn].iloc[n] if cn else None
+        nom = str(nom).strip() if nom is not None and str(nom).strip() not in ("", "nan", "None") else None
+        sn = _sin_tilde(nom) if nom else ""
+        gen = nom is None or sn in _GENERICOS; aband = "abandonado" in sn; canal = sn.startswith("canal")
+        for ln in (geo.geoms if hasattr(geo, "geoms") else [geo]):
+            if ln.geom_type != "LineString" or ln.length < 1: continue
+            k = max(2, int(math.ceil(ln.length / paso_m)) + 1)
+            xy = np.array([ln.interpolate(t, normalized=True).coords[0][:2] for t in np.linspace(0, 1, k)])
+            xs = (xy[:, 0] - P["X0"]) / P["cs"]; ys = (P["Y1"] - xy[:, 1]) / P["cs"]
+            ii = np.clip(ys.astype(int), 0, z.shape[0] - 1); jj = np.clip(xs.astype(int), 0, z.shape[1] - 1)
+            dentro = (ys >= 0) & (ys < z.shape[0]) & (xs >= 0) & (xs < z.shape[1])
+            if not dentro.any(): continue
+            zz = z[ii, jj]; n4 = max(1, len(zz) // 4)
+            if np.median(zz[:n4]) < np.median(zz[-n4:]): xs, ys, ii, jj, dentro = xs[::-1], ys[::-1], ii[::-1], jj[::-1], dentro[::-1]
+            a = np.where(dentro, acc[np.clip(ii // fg, 0, hc - 1), np.clip(jj // fg, 0, wc - 1)], 0.0)
+            a = np.maximum.accumulate(a)                                               # aguas abajo nunca adelgaza
+            hack = (lkm / 1.4) ** (1 / 0.6) if lkm > 0 and not aband else 0.0          # Hack: L ≈ 1,4·A^0,6 (L en km, A en km²)
+            a = np.maximum(a, np.linspace(0.3, 0.7, len(a)) * hack)               # la hoja suele ver solo un tramo del río
+            out.append(dict(xs=xs, ys=ys, area=a, nombre=nom, generico=gen, abandonado=aband, canal=canal))
+    return out
+
+
 def generar_mapa_rios(provincia, salida=None, trabajo="trabajo_rios", dem=None, limites=None, titulo=None, linea1=None, diseno="cobre",
                       elaboracion=None, inspirado="Milos Popovic", fuente_limites=None, orientacion="auto", lado_largo=6000,
                       exageracion=None, tinte_relieve=1.15, detalle=0.20, gamma_color=0.85, umbral_km2=0.3, k_pend=2500.0, rios=None, campo_orden='strahler', orden_min=1, recorte_borde_m=None, grosor_rios=1.0,

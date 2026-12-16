@@ -393,10 +393,41 @@ def _texto_curvo(txt, fo, tracking, xs, ys, lift, max_giro=118.0, max_paso=30.0)
     return lay, x0, y0
 
 
+def _items_rios_propios(lineas, P, epsg, junta_m=300.0):
+    """Rótulos de ríos desde la capa propia: un ítem por río con nombre (sin «Canal», «Cauce abandonado»…), uno por cada
+    tramo separado si el mismo nombre aparece en dos cauces distintos de la hoja (dos «Arroyo Hondo»). Lleva el trazo
+    (lon, lat) para que el rótulo vaya justo sobre su línea, y su área mayor para ordenar y para el tamaño de letra."""
+    from pyproj import Transformer
+    from shapely.geometry import LineString
+    inv = Transformer.from_crs(epsg, 4326, always_xy=True); X0, Y1, cs = P["X0"], P["Y1"], P["cs"]
+    por_nombre = {}
+    for ln in lineas:
+        if ln["generico"] or ln["abandonado"] or len(ln["xs"]) < 2: continue
+        por_nombre.setdefault(ln["nombre"], []).append(ln)
+    its = []
+    for nom, ls in por_nombre.items():
+        geo = [LineString(np.c_[l["xs"], l["ys"]]) for l in ls]; grupo = list(range(len(ls)))
+        def raiz(i):
+            while grupo[i] != i: grupo[i] = grupo[grupo[i]]; i = grupo[i]
+            return i
+        for i in range(len(ls)):
+            for j in range(i + 1, len(ls)):
+                if geo[i].distance(geo[j]) * cs <= junta_m: grupo[raiz(i)] = raiz(j)
+        comp = {}
+        for i in range(len(ls)): comp.setdefault(raiz(i), []).append(i)
+        for ids in comp.values():
+            xs = np.concatenate([ls[i]["xs"] for i in ids]); ys = np.concatenate([ls[i]["ys"] for i in ids])
+            X = X0 + xs * cs; Y = Y1 - ys * cs; lo, la = inv.transform(X, Y)
+            k = max(1, len(X) // 2000); tr = list(zip(lo[::k], la[::k])); m_ = len(X) // 2
+            its.append(dict(nombre=nom, lon=float(lo[m_]), lat=float(la[m_]), x=float(X[m_]), y=float(Y[m_]), clase="rio", pop=0,
+                            fuente="capa propia", trazo=tr, _acc_propio=float(max(ls[i]["area"].max() for i in ids))))
+    return its
+
+
 def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, salida=None, trabajo="trabajo_hoja", ancho=6000, exageracion=1.6,
                  umbral_rios_km2=1.5, nombres=True, anio_lc=2024, credito_dem=None, mostrar=True,
                  curvas=None, indice=5, textura=False, pdf=None, mezcla_color=0.18, geologia=False, pdf_geologia=None, geomorfologia=False, pdf_geomorfologia=None, calidad_jpg=95, etiquetas=None,
-                 estilo_relieve="pergamino", progreso=None, estilo_sierras="espaciado", tam_sierras="mediano", **ajustes_relieve):
+                 estilo_relieve="pergamino", progreso=None, estilo_sierras="espaciado", tam_sierras="mediano", rios=None, campo_nombre_rios="NOMBRE", credito_rios=None, **ajustes_relieve):
     _P = progreso or (lambda f, t="": None)                                     # progreso(fraccion 0-1, texto): para la barra del panel
     if estilo_sierras not in ESTILOS_SIERRAS: raise ValueError(f"estilo_sierras {estilo_sierras!r}: usa {list(ESTILOS_SIERRAS)}")
     _tam_sierras(tam_sierras)
@@ -494,8 +525,28 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
             col = col * (1 - 0.88 * grueso[..., None]) + np.array([78, 50, 24], np.float32) * 0.88 * grueso[..., None]
             del fino, grueso, halo
     _P(0.5, "Trazando los ríos…")
-    capa = Image.fromarray(np.clip(col, 0, 255).astype(np.uint8)); dr0 = ImageDraw.Draw(capa); segs = None
-    try:
+    capa = Image.fromarray(np.clip(col, 0, 255).astype(np.uint8)); dr0 = ImageDraw.Draw(capa); segs = None; lineas_propias = None
+    if rios:                                                                       # capa propia de ríos (p. ej. Geoside): se dibuja tal cual y da los nombres
+        import mapa_rios as mr
+        lineas_propias = mr.red_capa(P, rios, campo_nombre_rios)
+        r0, c0, r1, c1, acc = [], [], [], [], []
+        for ln in lineas_propias:
+            xs, ys, a = ln["xs"], ln["ys"], ln["area"]
+            if ln["abandonado"]: wds = np.full(len(a), max(1.0, 0.75 * u * 0.62)); tinta = (150, 178, 204)
+            elif ln["canal"]: wds = np.full(len(a), max(1.0, 0.9 * u * 0.62)); tinta = (118, 154, 190)
+            else: wds = np.maximum(1.0, (0.55 + 0.95 * np.log10(np.maximum(a / umbral_rios_km2, 1.0))) * u * 0.62); tinta = (118, 154, 190)
+            if not textura:
+                wi = np.round(wds).astype(int); q0 = 0                                 # tramos de igual ancho como una sola polilínea con uniones redondas
+                for q in range(1, len(xs)):
+                    if q == len(xs) - 1 or wi[q] != wi[q0]:
+                        dr0.line([(xs[t] * su, ys[t] * su) for t in range(q0, q + 1)], fill=tinta, width=int(wi[q0]), joint="curve"); q0 = q
+            if not (ln["abandonado"] or ln["canal"]):                               # la red para rotular: sin canales ni cauces abandonados
+                r0 += list(ys[:-1]); c0 += list(xs[:-1]); r1 += list(ys[1:]); c1 += list(xs[1:]); acc += list(a[:-1])
+        if r0: segs = tuple(np.asarray(v, np.float64) for v in (r0, c0, r1, c1, acc))
+        print(f"  ríos de tu capa: {len(lineas_propias)} líneas · {sum(1 for l in lineas_propias if not l['generico'])} con nombre"
+              + (" (no se dibujan: la hoja impresa ya los trae)" if textura else ""))
+    else:
+      try:
         import mapa_rios as mr
         r0, c0, r1, c1, acc, T = mr._red_flujo(P, umbral_rios_km2); segs = (r0, c0, r1, c1, acc)
         for a0, b0, a1, b1, ac in zip(r0, c0, r1, c1, acc):
@@ -503,7 +554,7 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
             wd = max(1.0, (0.55 + 0.95 * math.log10(max(ac / T, 1.0))) * u * 0.62)
             dr0.line([(b0 * su, a0 * su), (b1 * su, a1 * su)], fill=(118, 154, 190), width=int(round(wd)))
         print(f"  {len(r0)} tramos de río" + (" (no se dibujan: la hoja impresa ya los trae)" if textura else ""))
-    except Exception as e: print("sin ríos:", repr(e)[:90])
+      except Exception as e: print("sin ríos:", repr(e)[:90])
     _P(0.62, "Girando y recortando al marco…")
     # ---- giro y recorte al marco ----
     gp = lambda x, y: (((x - X0) / cs) * su, ((Y1 - y) / cs) * su)                  # UTM -> píxel de la imagen ampliada
@@ -585,6 +636,9 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
             if mal: raise ValueError(f"etiquetas desconocidas {mal}; usa {list(GRUPOS_ETIQUETAS)}")
             ok_cl = {c for g in gs for c in GRUPOS_ETIQUETAS[g]}; its = [it for it in its if it["clase"] in ok_cl]
         if not _tam_sierras(tam_sierras): its = [it for it in its if it["clase"] != "sierra"]
+        if lineas_propias is not None:                                             # con capa propia, los ríos y sus nombres son los de la capa (no GeoNames ni OSM)
+            quiere_rios = etiquetas is None or "rios" in ([etiquetas] if isinstance(etiquetas, str) else list(etiquetas))
+            its = [it for it in its if it["clase"] != "rio"] + (_items_rios_propios(lineas_propias, P, mc.EPSG) if nombres and quiere_rios else [])
         grafo = None
         if segs is not None and len(segs[0]):
             try: grafo = _GrafoRios(segs, lambda r, c: P2(X0 + c * cs, Y1 - r * cs))
@@ -614,7 +668,7 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
                 out.append(q); vis.update(grafo.cadena(q)[0])
                 if len(out) >= 4: break
             return out
-        tol_trazo = max(400.0 / mpx, 4.0)
+        tol_trazo = max((60.0 if lineas_propias is not None else 400.0) / mpx, 2.0 if lineas_propias is not None else 4.0)   # la capa propia es el cauce dibujado: tolerancia corta
         def _guia(it):                                                             # (distancia de cada nodo de la red al trazo OSM del río, tolerancia); None sin trazo
             if not it.get("trazo"): return None
             if "_dist" not in it:
@@ -680,7 +734,9 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
             return False
         if grafo is not None:                                                      # ríos de mayor a menor (los trazos de OSM primero): el principal elige sitio antes que sus afluentes
             for it in its:
-                if it["clase"] != "rio": continue
+                if it["clase"] != "rio" or "_acc_propio" in it:
+                    if "_acc_propio" in it: it["_acc"] = it["_acc_propio"]
+                    continue
                 if it.get("trazo"):
                     d, i = grafo.kd.query(_pts_trazo(it)); ok_ = i[d <= 600.0 / mpx]
                     it["_acc"] = max((grafo.acc.get(int(q), 0.0) for q in ok_), default=0.0)
@@ -843,7 +899,11 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
                 yy += hh + 3 * u
     xr = ox + sw
     _texto(dr, (xr, by0), f"Relieve: {credito_dem}" + ("" if (textura or geologia or geomorfologia) else f" · Cobertura: Esri {anio_lc}") + (f" · Curvas cada {curvas} m" if curvas else ""), _f("Poppins-Light.ttf", 9.2 * u), (96, 86, 62), tracking=0.05, anchor="r")
-    _texto(dr, (xr, by0 + 17 * u), (f"Geología: SGN, hoja 1:50 000 {h0.get('geo', ('',))[0] if h0.get('geo') else ''} (IGME-BRGM-INYPSA, 2007-2010) · Nombres: GeoNames y OSM" if geologia else f"Geomorfología: SGN, hoja 1:100 000 {(__import__('geomorfologia_hoja').cuadrante(codigo) or ('',''))[0]} (IGME-BRGM-INYPSA, 2002-2010) · Nombres: GeoNames y OSM" if geomorfologia else "Textura: hoja topográfica 1:50 000 (DMA/NIMA, 1989; Biblioteca PCL, UT Austin)" if textura else "Nombres: GeoNames y OpenStreetMap · Marco: hoja 1:50 000"), _f("Poppins-Light.ttf", 9.2 * u), (96, 86, 62), tracking=0.05, anchor="r")
+    lin2 = (f"Geología: SGN, hoja 1:50 000 {h0.get('geo', ('',))[0] if h0.get('geo') else ''} (IGME-BRGM-INYPSA, 2007-2010) · Nombres: GeoNames y OSM" if geologia else f"Geomorfología: SGN, hoja 1:100 000 {(__import__('geomorfologia_hoja').cuadrante(codigo) or ('',''))[0]} (IGME-BRGM-INYPSA, 2002-2010) · Nombres: GeoNames y OSM" if geomorfologia else "Textura: hoja topográfica 1:50 000 (DMA/NIMA, 1989; Biblioteca PCL, UT Austin)" if textura else "Nombres: GeoNames y OpenStreetMap · Marco: hoja 1:50 000")
+    if rios and not textura:                                                    # ríos de la capa propia: se dice de dónde vienen
+        cr = credito_rios or ("Geoside" if "geoside" in os.path.basename(str(rios)).lower() else "capa propia")
+        lin2 = lin2.replace("Nombres: GeoNames y OpenStreetMap", "Nombres: GeoNames y OSM").replace("Nombres: GeoNames y OSM", f"Ríos: {cr} · Nombres: GeoNames y OSM")
+    _texto(dr, (xr, by0 + 17 * u), lin2, _f("Poppins-Light.ttf", 9.2 * u), (96, 86, 62), tracking=0.05, anchor="r")
     _texto(dr, (xr, by0 + 34 * u), "Diseño estilo pergamino · Elaboración: @Elisaury Suarez", _f("Poppins-Light.ttf", 9.2 * u), (96, 86, 62), tracking=0.05, anchor="r")
     _P(0.96, "Guardando la imagen…")
     im.save(salida, quality=calidad_jpg, subsampling=0, dpi=(300, 300)); print("listo:", salida, im.size)

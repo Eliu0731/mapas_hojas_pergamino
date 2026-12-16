@@ -34,6 +34,44 @@ def dem_drive(ruta=""):
     return "dem15_local.tif"
 
 
+def rios_capa(ruta="", nombre="rios_geoside"):
+    """Ruta local de la capa propia de ríos (.gpkg, .shp o un .zip que los traiga): la escrita, o la que encuentre por nombre
+    en Colab (/content) y luego en Drive (lo monta). Copia lo de Drive a Colab para leer rápido. None si no hay."""
+    def abrir(a):
+        if a.lower().endswith(".zip"):
+            import zipfile
+            with zipfile.ZipFile(a) as z:
+                dentro = [n for n in z.namelist() if n.lower().endswith((".gpkg", ".shp")) and not n.startswith(("/", "..")) and "__MACOSX" not in n]
+                if not dentro: return None
+                z.extractall("rios_capa", [n for n in z.namelist() if not n.startswith(("/", "..")) and ".." not in n])
+                return os.path.join("rios_capa", dentro[0])
+        return a
+    if ruta:
+        if os.path.exists(ruta): return abrir(ruta)
+        if ruta.startswith("/content/drive") and not os.path.isdir("/content/drive"):
+            from google.colab import drive; drive.mount("/content/drive")
+            if os.path.exists(ruta): return abrir(ruta)
+        raise FileNotFoundError(f"No encuentro la capa de ríos «{ruta}»")
+    exts = (".gpkg", ".zip", ".shp")
+    for e in exts:
+        h = glob.glob(f"/content/**/{nombre}{e}", recursive=False) + glob.glob(f"/content/{nombre}{e}")
+        h = [q for q in h if not q.startswith("/content/drive")]
+        if h: return abrir(h[0])
+    local = os.path.abspath("rios_local.gpkg")
+    if os.path.exists(local): return local
+    try:
+        from google.colab import drive
+        if not os.path.isdir("/content/drive"): drive.mount("/content/drive")
+    except ImportError: return None
+    for e in exts:
+        for base in ("/content/drive/MyDrive", "/content/drive/Shareddrives"):
+            h = glob.glob(f"{base}/**/{nombre}{e}", recursive=True)
+            if h:
+                if e == ".gpkg": shutil.copy(h[0], local); return local
+                return abrir(h[0])
+    return None
+
+
 # Orden de recarga: primero los módulos de los que dependen los demás. Así un «git pull» se
 # aplica entero aunque no reinicies el entorno de Colab (si no, quedaba en memoria un
 # mapa_pergamino viejo y fallaba con «_relieve() got an unexpected keyword argument»).
@@ -84,6 +122,13 @@ def mostrar(carpeta="salidas_hoja"):
     n_ancho = W.BoundedIntText(value=0, min=0, max=20000, description="Ancho manual (px)", layout=ancho("260px"), style=est)
     n_exa = W.BoundedFloatText(value=1.6, min=0.5, max=5, step=0.1, description="Exageración", layout=ancho("260px"), style=est)
     n_rios = W.BoundedFloatText(value=1.5, min=0.1, max=50, step=0.1, description="Ríos desde (km²)", layout=ancho("260px"), style=est)
+    dd_rios = W.Dropdown(options=[("Mi capa de ríos (Geoside u otra)", "propia"), ("Calculados del relieve (DEM)", "dem")], value="propia",
+                         description="Ríos", layout=ancho(), style=est)
+    t_rios = W.Text(description="Archivo de ríos", placeholder="vacío = buscar rios_geoside (.gpkg o .zip) en Colab y en Drive", layout=ancho(), style=est)
+    t_rios_c = W.Text(value="NOMBRE", description="Campo del nombre", layout=ancho("300px"), style=est)
+    rios_lbl = W.HTML("<span style='font:12px sans-serif;color:#555'>Con tu capa se dibujan tus ríos y se rotulan con su nombre (sin «Canal» ni «Cauce abandonado»). "
+                      "Sube el archivo a Colab (carpeta de archivos) o déjalo en tu Drive.</span>")
+    caja_rios = W.VBox([rios_lbl, t_rios, t_rios_c])
     capas = [("Pueblos", "poblados"), ("Parajes", "parajes"), ("Picos", "picos"), ("Montañas", "sierras"), ("Ríos", "rios"), ("Agua", "agua"), ("Sabanas", "sabanas")]
     cbs = {g: W.Checkbox(value=True, description=d, indent=False, layout=W.Layout(width="110px")) for d, g in capas}
     capas_lbl = W.HTML("<span style='font:12px sans-serif;color:#555'>Nombres sobre la hoja (GeoNames y OpenStreetMap). Desmarca todo para una hoja sin nombres:</span>")
@@ -113,11 +158,13 @@ def mostrar(carpeta="salidas_hoja"):
         caja_capas.layout.display = "none" if v == "textura" else ""      # la hoja impresa ya trae sus nombres
         t_ruta.layout.display = "" if dd_dem.value == "drive" else "none"
         caja_luz.layout.display = "" if cb_luz.value else "none"
+        caja_rios.layout.display = "" if dd_rios.value == "propia" else "none"
+        n_rios.layout.display = "" if dd_rios.value == "dem" else "none"
         s_multi.layout.display = "none" if dd_est.value == "pergamino" else ""   # el pergamino ya usa varias luces
         if not cb_luz.value:                                                 # muestra los valores del estilo elegido
             ped = dd_est.value == "pergamino"
             s_amb.value, s_gris.value, s_cre.value, s_som.value = (0.20, 0.17, 0.10, 0.6) if ped else (0.30, 0.30, 0.06, 1.0)
-    for w_ in (dd_hoja, tb_var, dd_dem, cb_luz, dd_est): w_.observe(cambia, names="value")
+    for w_ in (dd_hoja, tb_var, dd_dem, cb_luz, dd_est, dd_rios): w_.observe(cambia, names="value")
     cambia()
 
     def descargar(arch):
@@ -156,6 +203,11 @@ def mostrar(carpeta="salidas_hoja"):
                 if v == "geomorfologia" and t_geom.value.strip():
                     import geomorfologia_hoja; prog(0.02, "Bajando la hoja geomorfológica del SGN…")
                     extra["pdf_geomorfologia"] = geomorfologia_hoja.descargar(t_geom.value.strip(), None, "datos_sgn100")
+                rios = None
+                if dd_rios.value == "propia" and v != "textura":
+                    prog(0.02, "Buscando tu capa de ríos…"); rios = rios_capa(t_rios.value.strip())
+                    if rios: print("Ríos de tu capa:", os.path.basename(rios))
+                    else: print("No encontré tu capa de ríos (rios_geoside .gpkg o .zip en Colab o en Drive): se calculan del relieve.")
                 etq_sel = [g for g, cb in cbs.items() if cb.value]
                 nombres = v != "textura" and bool(etq_sel)
                 an, jpg = dd_cal.value
@@ -170,7 +222,8 @@ def mostrar(carpeta="salidas_hoja"):
                     if dd_est.value != "pergamino": luz["multidireccional"] = s_multi.value
                 sal = mapa_hoja.generar_hoja(**luz, estilo_relieve=dd_est.value, dem15=dem, ancho=an, calidad_jpg=jpg, etiquetas=etq_sel if len(etq_sel) < len(cbs) else None,
                                              exageracion=n_exa.value, umbral_rios_km2=n_rios.value, nombres=nombres, salida=sal, mostrar=False, progreso=prog,
-                                             tam_sierras=dd_tsie.value, estilo_sierras=dd_esie.value, **extra, **kw)
+                                             tam_sierras=dd_tsie.value, estilo_sierras=dd_esie.value, rios=rios, campo_nombre_rios=t_rios_c.value.strip() or "NOMBRE",
+                                             **extra, **kw)
                 from PIL import Image
                 Image.MAX_IMAGE_PIXELS = None
                 im = Image.open(sal); im.thumbnail((1600, 1600)); vp = os.path.join(carpeta, "_vista.jpg"); im.convert("RGB").save(vp, quality=90); display(IPImage(vp))
@@ -190,6 +243,6 @@ def mostrar(carpeta="salidas_hoja"):
     b_redesc.on_click(redescargar); refrescar_hist()
     panel = W.VBox([W.HTML("<h3>Hoja topográfica 1:50 000 · estilo pergamino</h3><div style='font:12px sans-serif;color:#555'>Elige la hoja, la variante, el estilo del relieve y los nombres, "
                            "y pulsa <b>Generar hoja</b>. La barra muestra cómo va. Puedes repetir con otra hoja o estilo sin volver a ejecutar la celda.</div>"),
-                    dd_hoja, caja_otra, tb_var, caja_geo, t_geom, dd_est, cb_luz, caja_luz, dd_dem, t_ruta, dd_cal, W.HBox([n_ancho, n_exa]), n_rios, caja_capas, cb_desc,
+                    dd_hoja, caja_otra, tb_var, caja_geo, t_geom, dd_est, cb_luz, caja_luz, dd_dem, t_ruta, dd_cal, W.HBox([n_ancho, n_exa]), dd_rios, caja_rios, n_rios, caja_capas, cb_desc,
                     b_gen, barra, etq, out, W.HBox([hist, b_redesc])])
     display(panel); return dict(hoja=dd_hoja, generar=generar, panel=panel)

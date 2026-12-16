@@ -33,6 +33,8 @@ Los ríos se rotulan de mayor a menor caudal, cada nombre en su propio tramo (un
 
 **Rótulos de sierras:** los nombres grandes de sierras, firmes y cuchillas tienen tamaño (no mostrar, pequeño, mediano, grande) y letra (mayúsculas espaciadas, mayúsculas finas, cursiva) en el panel; por defecto mediano. Ninguno pasa de ~30 % del ancho de la hoja. En Python: `tam_sierras=` y `estilo_sierras=`.
 
+**Tus ríos:** en el panel, «Ríos: Mi capa de ríos» dibuja y rotula los ríos de tu capa (p. ej. `rios_geoside.gpkg` de Geoside, con su campo `NOMBRE`) en vez de calcularlos del relieve. Sube el `.gpkg` o el `.zip` a la carpeta de archivos de Colab o déjalo en tu Drive; el panel lo busca por nombre, o escribe la ruta. En Python: `rios=` y `campo_nombre_rios=`.
+
 Se afina con `azimut`, `altura`, `macro_m` (generalización), `ajuste_luz` (grados que gira la luz), `perspectiva` y `textura`, por ejemplo `generar_hoja("Bonao", dem15="gem15", estilo_relieve="eduard", ajuste_luz=20)`. Se luce en la variante pergamino + nombres; en las otras la capa de encima tapa casi todo el relieve.
 
 ## Abrir en Colab
