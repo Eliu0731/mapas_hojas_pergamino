@@ -1,0 +1,155 @@
+"""Panel interactivo (ipywidgets) para Colab: elegir la hoja 1:50 000, el estilo y las capas de nombres, y generar la hoja con barra de progreso.
+
+    import panel_hoja as ph
+    ph.mostrar()
+
+Capas de nombres: pueblos, parajes, picos, montañas (sierras, lomas, valles), ríos, agua y sabanas (GeoNames + OpenStreetMap).
+Variantes: pergamino + nombres, textura de la hoja impresa, geología (SGN 1:50 000) y geomorfología (SGN 1:100 000)."""
+import glob, os, shutil, time, traceback
+
+DEMS = [("GEM-15 de Google (15 m, automático)", "gem15"), ("GEM-15 en mi Drive (GEM15_DTM_15m_RD.tif)", "drive"), ("Copernicus GLO-30 (30 m)", "cop30")]
+CALIDADES = [("borrador · 3000 px", (3000, 90)), ("normal · 6000 px", (6000, 95)), ("alta · 9000 px", (9000, 97)), ("máxima · 12000 px (pide ~11 GB de RAM)", (12000, 98))]
+ESTILOS = [("pergamino · verde → caqui (el de siempre)", "pergamino"), ("eduard · rojo → rosa", "eduard"), ("eduard_gris · solo el sombreado, gris sobre crema", "eduard_gris"),
+           ("suizo · verdes y cremas, sombras azuladas", "suizo"), ("ocre · desierto, ocres y arena", "ocre")]
+VARIANTES = [("Pergamino + nombres", "pergamino"), ("Textura de la hoja impresa", "textura"), ("Geología (SGN 1:50 000)", "geologia"), ("Geomorfología (SGN 1:100 000)", "geomorfologia")]
+OTRA = "Otra (manual)"
+
+
+def hojas_menu():
+    import hojas
+    return hojas.listado() + [OTRA]
+
+
+def dem_drive(ruta=""):
+    """Monta Drive y devuelve una copia local del GEM-15 (la ruta escrita o la que encuentre), o None."""
+    from google.colab import drive
+    if not os.path.isdir("/content/drive"): drive.mount("/content/drive")
+    dem = ruta if ruta and os.path.exists(ruta) else None
+    if not dem:
+        for patron in ("/content/drive/MyDrive/**/GEM15_DTM_15m_RD.tif", "/content/drive/Shareddrives/**/GEM15_DTM_15m_RD.tif"):
+            h = glob.glob(patron, recursive=True)
+            if h: dem = h[0]; break
+    if not dem: return None
+    if not os.path.exists("dem15_local.tif"): shutil.copy(dem, "dem15_local.tif")
+    return "dem15_local.tif"
+
+
+def mostrar(carpeta="salidas_hoja"):
+    import ipywidgets as W
+    from IPython.display import display, Image as IPImage, clear_output
+    import importlib, mapa_hoja, estilos_relieve
+    importlib.reload(estilos_relieve); importlib.reload(mapa_hoja)            # usa la versión recién descargada
+    est = {"description_width": "130px"}
+    ancho = lambda w="460px": W.Layout(width=w)        # un Layout propio por control
+    menu = hojas_menu()
+    dd_hoja = W.Dropdown(options=menu, value="Bonao · 6172 IV" if "Bonao · 6172 IV" in menu else menu[0], description="Hoja", layout=ancho(), style=est)
+    t_nom = W.Text(description="Nombre", placeholder="p. ej. Mi hoja", layout=ancho(), style=est)
+    t_cod = W.Text(description="Código", placeholder="p. ej. 6172 IV", layout=ancho(), style=est)
+    t_bbox = W.Text(description="Marco", placeholder="lon0, lat0, lon1, lat1 (las hojas miden 15′ × 10′)", layout=ancho(), style=est)
+    t_sub = W.Text(description="Subtítulo", placeholder="vacío = República Dominicana", layout=ancho(), style=est)
+    caja_otra = W.VBox([t_nom, t_cod, t_bbox, t_sub])
+    tb_var = W.ToggleButtons(options=VARIANTES, value="pergamino", description="Variante", style={"description_width": "130px", "button_width": "210px"})
+    t_geo_c = W.Text(description="Código SGN", placeholder="solo si no se resuelve sola, p. ej. 5970-III", layout=ancho(), style=est)
+    t_geo_n = W.Text(description="Nombre SGN", placeholder="p. ej. Polo", layout=ancho(), style=est)
+    caja_geo = W.VBox([t_geo_c, t_geo_n])
+    t_geom = W.Text(description="Cuadrante", placeholder="solo si no se encuentra solo, p. ej. 5970 o 6571_72", layout=ancho(), style=est)
+    dd_est = W.Dropdown(options=ESTILOS, value="pergamino", description="Estilo del relieve", layout=ancho(), style=est)
+    dd_dem = W.Dropdown(options=DEMS, value="gem15", description="Relieve (DEM)", layout=ancho(), style=est)
+    t_ruta = W.Text(description="Ruta en Drive", placeholder="vacío = buscar GEM15_DTM_15m_RD.tif", layout=ancho(), style=est)
+    dd_cal = W.Dropdown(options=CALIDADES, value=(6000, 95), description="Calidad", layout=ancho(), style=est)
+    n_ancho = W.BoundedIntText(value=0, min=0, max=20000, description="Ancho manual (px)", layout=ancho("260px"), style=est)
+    n_exa = W.BoundedFloatText(value=1.6, min=0.5, max=5, step=0.1, description="Exageración", layout=ancho("260px"), style=est)
+    n_rios = W.BoundedFloatText(value=1.5, min=0.1, max=50, step=0.1, description="Ríos desde (km²)", layout=ancho("260px"), style=est)
+    capas = [("Pueblos", "poblados"), ("Parajes", "parajes"), ("Picos", "picos"), ("Montañas", "sierras"), ("Ríos", "rios"), ("Agua", "agua"), ("Sabanas", "sabanas")]
+    cbs = {g: W.Checkbox(value=True, description=d, indent=False, layout=W.Layout(width="110px")) for d, g in capas}
+    capas_lbl = W.HTML("<span style='font:12px sans-serif;color:#555'>Nombres sobre la hoja (GeoNames y OpenStreetMap). Desmarca todo para una hoja sin nombres:</span>")
+    caja_capas = W.VBox([capas_lbl, W.HBox([cbs[g] for g in ("poblados", "parajes", "picos", "sierras")]), W.HBox([cbs[g] for g in ("rios", "agua", "sabanas")])])
+    cb_desc = W.Checkbox(value=True, description="Descargar al terminar (JPG y CSV de nombres)", indent=False, layout=W.Layout(width="420px"))
+    b_gen = W.Button(description="Generar hoja", button_style="primary", icon="map", layout=W.Layout(width="200px"))
+    barra = W.FloatProgress(value=0, min=0, max=1, description="Progreso", bar_style="info", layout=W.Layout(width="560px"), style=est)
+    etq = W.HTML("<span style='font:12px sans-serif;color:#555'>En espera</span>")
+    out = W.Output()
+    hist = W.Dropdown(options=[], description="Ya generadas", layout=W.Layout(width="560px"), style=est)
+    b_redesc = W.Button(description="Descargar", icon="download", layout=W.Layout(width="130px"))
+
+    def prog(f, t=""):
+        barra.value = max(0.0, min(1.0, f)); etq.value = f"<span style='font:12px sans-serif;color:#333'><b>{int(barra.value * 100)} %</b> · {t}</span>"
+
+    def cambia(_=None):
+        v = tb_var.value
+        caja_otra.layout.display = "" if dd_hoja.value == OTRA else "none"
+        caja_geo.layout.display = "" if v == "geologia" else "none"
+        t_geom.layout.display = "" if v == "geomorfologia" else "none"
+        caja_capas.layout.display = "none" if v == "textura" else ""      # la hoja impresa ya trae sus nombres
+        t_ruta.layout.display = "" if dd_dem.value == "drive" else "none"
+    for w_ in (dd_hoja, tb_var, dd_dem): w_.observe(cambia, names="value")
+    cambia()
+
+    def descargar(arch):
+        try:
+            from google.colab import files
+            for a in arch:
+                if os.path.exists(a): files.download(a)
+        except ImportError: print("(fuera de Colab: los archivos quedan en", os.path.abspath(carpeta), ")")
+
+    def refrescar_hist():
+        hist.options = sorted(f for f in os.listdir(carpeta) if f.endswith(".jpg") and not f.startswith("_")) if os.path.isdir(carpeta) else []
+
+    def generar(_):
+        b_gen.disabled = True; barra.bar_style = "info"; prog(0.0, "Iniciando…")
+        with out:
+            clear_output(); t0 = time.time()
+            try:
+                os.makedirs(carpeta, exist_ok=True)
+                if dd_hoja.value == OTRA:
+                    if not (t_nom.value.strip() and t_bbox.value.strip()): raise ValueError("Con «Otra» escribe al menos el nombre y el marco lon0, lat0, lon1, lat1")
+                    kw = dict(nombre=t_nom.value.strip(), codigo=t_cod.value.strip() or None, bbox=tuple(float(v) for v in t_bbox.value.split(",")),
+                              subtitulo=t_sub.value.strip() or "República Dominicana")
+                    rotulo = kw["nombre"]
+                else: kw = dict(nombre=dd_hoja.value); rotulo = dd_hoja.value
+                prog(0.01, "Preparando el relieve…")
+                dem = dd_dem.value
+                if dem == "drive":
+                    dem = dem_drive(t_ruta.value.strip())
+                    if not dem: print("No encontré el GEM-15 en Drive: se usa Copernicus de 30 m.")
+                elif dem == "cop30": dem = None
+                v = tb_var.value
+                extra = {"pergamino": {}, "textura": dict(textura=True), "geologia": dict(geologia=True), "geomorfologia": dict(geomorfologia=True)}[v]
+                if v == "geologia" and t_geo_c.value.strip() and t_geo_n.value.strip():
+                    import geologia_hoja; prog(0.02, "Bajando la hoja geológica del SGN…")
+                    extra["pdf_geologia"] = geologia_hoja.descargar(t_geo_c.value.strip(), t_geo_n.value.strip(), "datos_sgn50")
+                if v == "geomorfologia" and t_geom.value.strip():
+                    import geomorfologia_hoja; prog(0.02, "Bajando la hoja geomorfológica del SGN…")
+                    extra["pdf_geomorfologia"] = geomorfologia_hoja.descargar(t_geom.value.strip(), None, "datos_sgn100")
+                etq_sel = [g for g, cb in cbs.items() if cb.value]
+                nombres = v != "textura" and bool(etq_sel)
+                an, jpg = dd_cal.value
+                if n_ancho.value: an = int(n_ancho.value)
+                if an > 12000: print("AVISO: más de 12000 px puede agotar la RAM de Colab")
+                base = (kw["nombre"].split(" · ")[0]).lower().replace(" ", "_")
+                sal = os.path.join(carpeta, f"hoja_{base}_{v}_{dd_est.value}.jpg")
+                print(f"Generando {rotulo} · { {b: a for a, b in VARIANTES}[v] } · relieve {dd_est.value} · {an} px…")
+                sal = mapa_hoja.generar_hoja(estilo_relieve=dd_est.value, dem15=dem, ancho=an, calidad_jpg=jpg, etiquetas=etq_sel if len(etq_sel) < len(cbs) else None,
+                                             exageracion=n_exa.value, umbral_rios_km2=n_rios.value, nombres=nombres, salida=sal, mostrar=False, progreso=prog, **extra, **kw)
+                from PIL import Image
+                Image.MAX_IMAGE_PIXELS = None
+                im = Image.open(sal); im.thumbnail((1600, 1600)); vp = os.path.join(carpeta, "_vista.jpg"); im.convert("RGB").save(vp, quality=90); display(IPImage(vp))
+                print(f"Listo en {(time.time() - t0) / 60:.1f} min: {os.path.basename(sal)}")
+                refrescar_hist(); barra.bar_style = "success"; prog(1.0, f"Listo en {(time.time() - t0) / 60:.1f} min")
+                if cb_desc.value: descargar([sal, sal.rsplit(".", 1)[0] + "_nombres.csv"])
+            except BaseException as e:
+                if isinstance(e, KeyboardInterrupt): raise
+                barra.bar_style = "danger"; etq.value = "<span style='font:12px sans-serif;color:#b00'>Falló (ver detalle abajo)</span>"
+                print("Falló:", repr(e)[:300]); traceback.print_exc()
+        b_gen.disabled = False
+    b_gen.on_click(generar)
+
+    def redescargar(_):
+        with out:
+            if hist.value: descargar([os.path.join(carpeta, hist.value), os.path.join(carpeta, hist.value.rsplit(".", 1)[0] + "_nombres.csv")])
+    b_redesc.on_click(redescargar); refrescar_hist()
+    panel = W.VBox([W.HTML("<h3>Hoja topográfica 1:50 000 · estilo pergamino</h3><div style='font:12px sans-serif;color:#555'>Elige la hoja, la variante, el estilo del relieve y los nombres, "
+                           "y pulsa <b>Generar hoja</b>. La barra muestra cómo va. Puedes repetir con otra hoja o estilo sin volver a ejecutar la celda.</div>"),
+                    dd_hoja, caja_otra, tb_var, caja_geo, t_geom, dd_est, dd_dem, t_ruta, dd_cal, W.HBox([n_ancho, n_exa]), n_rios, caja_capas, cb_desc,
+                    b_gen, barra, etq, out, W.HBox([hist, b_redesc])])
+    display(panel); return dict(hoja=dd_hoja, generar=generar, panel=panel)

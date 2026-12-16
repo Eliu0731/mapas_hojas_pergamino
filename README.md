@@ -4,7 +4,9 @@
 
 Las **121 hojas topográficas** de República Dominicana (1:50 000; catálogo de la Biblioteca PCL, UT Austin) como losa de papel con relieve del DTM de 15 m, ríos, todos los nombres de la zona y, opcionalmente, la **geología del SGN**.
 
-Tres variantes (`mapa_hoja_colab.ipynb`, sin GPU):
+**Panel en Colab** (`mapa_hoja_colab.ipynb`, sin GPU): eliges hoja, variante, estilo del relieve y nombres, pulsas **Generar hoja** y una barra muestra cómo va (`panel_hoja.py`).
+
+Cuatro variantes:
 - **pergamino + nombres**: relieve, agua, ríos y nombres (GeoNames + OpenStreetMap) sin solaparse.
 - **textura de la hoja impresa**: GeoPDF de la Biblioteca PCL (UT Austin) georreferenciado y sombreado con el DTM.
 - **geología (SGN 1:50 000)**: color de cada unidad de la hoja geológica del SGN sobre el relieve, con contactos y leyenda.
@@ -16,12 +18,12 @@ generar_hoja("Jarabacoa", dem15="gem15", ancho=6000, geologia=True)
 generar_hoja("Polo", dem15="gem15", ancho=6000, geomorfologia=True)   # cuadrante 1:100 000 5970 (cubre 4 hojas)   # cualquier hoja por nombre o código: "6073 II"
 ```
 
-**Calidad:** en Colab se elige con `CALIDAD` (borrador 3000 px, normal 6000, alta 9000, máxima 12000; `ANCHO_MANUAL` la reemplaza). En Python: `ancho=` y `calidad_jpg=`. Más píxeles tardan más y gastan más RAM (≈2 GB a 3000 px, ≈3,7 GB a 6000, ≈6,5 GB a 9000, ≈10 GB a 12000). El DEM de 15 m fija el detalle real del relieve; por encima de ~6000 px ganan nitidez las líneas, los nombres y los ríos.
+**Calidad:** en el panel de Colab se elige en «Calidad» (borrador 3000 px, normal 6000, alta 9000, máxima 12000; «Ancho manual» la reemplaza). En Python: `ancho=` y `calidad_jpg=`. Más píxeles tardan más y gastan más RAM (≈2 GB a 3000 px, ≈3,7 GB a 6000, ≈6,5 GB a 9000, ≈10 GB a 12000). El DEM de 15 m fija el detalle real del relieve; por encima de ~6000 px ganan nitidez las líneas, los nombres y los ríos.
 
-**Etiquetas:** en Colab, `ETIQUETAS` ofrece «todas», «solo picos y montañas», «solo ríos y agua», «solo poblados» o «elegir con casillas». En Python: `etiquetas=["picos", "sierras"]` (grupos: `poblados`, `parajes`, `picos`, `sierras`, `rios`, `agua`, `sabanas`). Los nombres de ríos van en curva, sobre el cauce dibujado; si un río no tiene tramo dibujado donde rotularlo, se omite.
+**Etiquetas:** en el panel de Colab, casillas de pueblos, parajes, picos, montañas, ríos, agua y sabanas. En Python: `etiquetas=["picos", "sierras"]` (grupos: `poblados`, `parajes`, `picos`, `sierras`, `rios`, `agua`, `sabanas`). Los nombres de ríos van en curva, sobre el cauce dibujado; si un río no tiene tramo dibujado donde rotularlo, se omite.
 Los ríos se rotulan de mayor a menor caudal, cada nombre en su propio tramo (un arroyo no se corre aguas abajo por el río principal) y un río de OSM que entra y sale de la hoja cuenta aunque la mitad de su trazo quede fuera; así aparece, por ejemplo, el **Río Yuna** en Bonao (6172 IV).
 
-**Estilo del relieve:** en Colab, `ESTILO_RELIEVE`; en Python, `estilo_relieve=` (`estilos_relieve.py`):
+**Estilo del relieve:** en el panel de Colab, «Estilo del relieve»; en Python, `estilo_relieve=` (`estilos_relieve.py`):
 - `pergamino`: el de siempre (verde → caqui).
 - `eduard`: sombreado al modo del programa Eduard (formas generalizadas, luz que gira para quedar perpendicular a cada sierra, llanos neutros, más contraste en lo alto, textura de Leland Brown) con tintas de rojo a rosa.
 - `eduard_gris`: solo ese sombreado, gris sobre crema.

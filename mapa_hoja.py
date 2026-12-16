@@ -359,7 +359,8 @@ def _texto_curvo(txt, fo, tracking, xs, ys, lift, max_giro=118.0, max_paso=30.0)
 def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, salida=None, trabajo="trabajo_hoja", ancho=6000, exageracion=1.6,
                  umbral_rios_km2=1.5, nombres=True, anio_lc=2024, credito_dem=None, mostrar=True,
                  curvas=None, indice=5, textura=False, pdf=None, mezcla_color=0.18, geologia=False, pdf_geologia=None, geomorfologia=False, pdf_geomorfologia=None, calidad_jpg=95, etiquetas=None,
-                 estilo_relieve="pergamino", **ajustes_relieve):
+                 estilo_relieve="pergamino", progreso=None, **ajustes_relieve):
+    _P = progreso or (lambda f, t="": None)                                     # progreso(fraccion 0-1, texto): para la barra del panel
     h0 = HOJAS.get(nombre, {})
     if not h0 and not bbox:                                                      # cualquier hoja del catálogo de la Biblioteca PCL (UT Austin)
         import hojas
@@ -369,6 +370,7 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
     url = h0.get("url"); bbox = bbox or h0.get("bbox"); codigo = codigo or h0.get("codigo", ""); subtitulo = subtitulo if subtitulo is not None else h0.get("sub", "República Dominicana")
     if not bbox: raise SystemExit("Indica bbox=(lon0, lat0, lon1, lat1) del marco de la hoja")
     slug = "".join(c if c.isalnum() else "_" for c in nombre.lower()); trabajo = os.path.join(trabajo, slug); os.makedirs(trabajo, exist_ok=True); salida = salida or f"hoja_{slug}.jpg"
+    _P(0.04, "Preparando el marco de la hoja…")
     # ---- marco como «provincia» (archivo vectorial con el rectángulo de la hoja) ----
     import geopandas as gpd
     from shapely.geometry import Polygon
@@ -383,6 +385,7 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
     if dem15:
         dem = recortar_dem(dem15, bbox, trabajo)
     else: print("AVISO: sin DEM de 15 m; se usa Copernicus de 30 m")
+    _P(0.08, "Leyendo el relieve (DEM)…")
     P = mh._preparar(nombre, trabajo, dem, lim); w2, h2, cs, X0, Y1 = P["w2"], P["h2"], P["cs"], P["X0"], P["Y1"]
     T4 = Transformer.from_crs(4326, mc.EPSG, always_xy=True)
     # esquinas del marco en la rejilla y giro para que el marco quede recto (convergencia de meridianos)
@@ -392,6 +395,7 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
     wm = math.hypot(cor["TR"][0] - cor["TL"][0], cor["TR"][1] - cor["TL"][1]); f = Ws / (wm / cs)          # factor de ampliación de la rejilla
     u = ancho / 1800.0
     print(f"{nombre}: marco {wm/1000:.1f} km · rejilla {w2}×{h2} a {cs:g} m · ampliación ×{f:.2f}")
+    _P(0.22, "Sombreando el relieve…")
     # ---- relieve ampliado (spline cúbico) ----
     zo = lambda a: ndi.zoom(a.astype(np.float32), f, order=3, mode="nearest")
     Pu = dict(P, z0=zo(P["z0"]), zs=zo(P["zs"]), cs=cs / f)
@@ -400,6 +404,7 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
         import estilos_relieve as er
         print(f"  relieve estilo «{estilo_relieve}»"); col = er.relieve_estilo(Pu, estilo_relieve, exageracion, P_nativo=P, **ajustes_relieve)
     Hu, Wu = col.shape[:2]; su = f
+    _P(0.4, "Agua, capa temática y curvas…")
     zc_suave = None
     geo = None
     if geologia and geomorfologia: raise SystemExit("Elige una sola capa temática: geologia=True o geomorfologia=True")
@@ -451,6 +456,7 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
             col = col * (1 - 0.60 * fino[..., None]) + np.array([108, 72, 36], np.float32) * 0.60 * fino[..., None]
             col = col * (1 - 0.88 * grueso[..., None]) + np.array([78, 50, 24], np.float32) * 0.88 * grueso[..., None]
             del fino, grueso, halo
+    _P(0.5, "Trazando los ríos…")
     capa = Image.fromarray(np.clip(col, 0, 255).astype(np.uint8)); dr0 = ImageDraw.Draw(capa); segs = None
     try:
         import mapa_rios as mr
@@ -461,6 +467,7 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
             dr0.line([(b0 * su, a0 * su), (b1 * su, a1 * su)], fill=(118, 154, 190), width=int(round(wd)))
         print(f"  {len(r0)} tramos de río" + (" (no se dibujan: la hoja impresa ya los trae)" if textura else ""))
     except Exception as e: print("sin ríos:", repr(e)[:90])
+    _P(0.62, "Girando y recortando al marco…")
     # ---- giro y recorte al marco ----
     gp = lambda x, y: (((x - X0) / cs) * su, ((Y1 - y) / cs) * su)                  # UTM -> píxel de la imagen ampliada
     a_tl, a_tr = gp(*cor["TL"]), gp(*cor["TR"]); ang = math.degrees(math.atan2(-(a_tr[1] - a_tl[1]), a_tr[0] - a_tl[0])); theta = -ang
@@ -473,6 +480,7 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
     capa = capa.crop((L, Tt, R, B)); kk = Ws / capa.width
     capa = capa.resize((Ws, int(round(capa.height * kk))), Image.LANCZOS); sw, sh = capa.size; su_e = su * kk; print(f"  giro {theta:.2f}° · losa {sw}×{sh}")
     to_px = lambda x, y: tuple(np.add(rot(*gp(x, y)), (-L, -Tt)) * kk)               # UTM -> píxel de la losa
+    _P(0.68, "Armando la hoja…")
     # ---- lienzo ----
     mt = int(0.07 * ancho); band = int(0.135 * ancho); ox, oy = m, mt
     leg = None
@@ -510,6 +518,7 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
         la = k * paso; xl, yl = P2(*TLL.transform(lo0, la)); xr, yr = P2(*TLL.transform(lo1, la))
         dr.line([(xl, yl), (xl + 9 * u, yl)], fill=INK, width=max(1, int(1.3 * u))); dr.line([(xr, yr), (xr - 9 * u, yr)], fill=INK, width=max(1, int(1.3 * u)))
         _texto(dr, (xl - 12 * u, yl - 6 * u), dms(la, "lat"), fo_t, INK, tracking=0.05, anchor="r"); _texto(dr, (xr + 12 * u, yr - 6 * u), dms(la, "lat"), fo_t, INK, tracking=0.05)
+    _P(0.72, "Descargando y colocando los nombres…")
     # ---- nombres ----
     colocados = []; omitidos = []; borde = []
     if nombres or curvas:
@@ -743,6 +752,7 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
             w = csv.writer(fh); w.writerow(["nombre", "clase", "fuente", "lon", "lat", "colocado"])
             for r in colocados: w.writerow([*r, 1])
             for n in omitidos: w.writerow([n, "", "", "", "", 0])
+    _P(0.92, "Cartela y créditos…")
     # ---- cartela inferior ----
     by0 = oy + sh + int(0.045 * ancho); ink = INK
     _texto(dr, (ox, by0), "HOJA TOPOGRÁFICA" + (f" {codigo}" if codigo else ""), _f("Poppins-Regular.ttf", 12 * u), ink, tracking=0.55)
@@ -773,9 +783,11 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
     _texto(dr, (xr, by0), f"Relieve: {credito_dem}" + ("" if (textura or geologia or geomorfologia) else f" · Cobertura: Esri {anio_lc}") + (f" · Curvas cada {curvas} m" if curvas else ""), _f("Poppins-Light.ttf", 9.2 * u), (96, 86, 62), tracking=0.05, anchor="r")
     _texto(dr, (xr, by0 + 17 * u), (f"Geología: SGN, hoja 1:50 000 {h0.get('geo', ('',))[0] if h0.get('geo') else ''} (IGME-BRGM-INYPSA, 2007-2010) · Nombres: GeoNames y OSM" if geologia else f"Geomorfología: SGN, hoja 1:100 000 {(__import__('geomorfologia_hoja').cuadrante(codigo) or ('',''))[0]} (IGME-BRGM-INYPSA, 2002-2010) · Nombres: GeoNames y OSM" if geomorfologia else "Textura: hoja topográfica 1:50 000 (DMA/NIMA, 1989; Biblioteca PCL, UT Austin)" if textura else "Nombres: GeoNames y OpenStreetMap · Marco: hoja 1:50 000"), _f("Poppins-Light.ttf", 9.2 * u), (96, 86, 62), tracking=0.05, anchor="r")
     _texto(dr, (xr, by0 + 34 * u), "Diseño estilo pergamino · Elaboración: @Elisaury Suarez", _f("Poppins-Light.ttf", 9.2 * u), (96, 86, 62), tracking=0.05, anchor="r")
+    _P(0.96, "Guardando la imagen…")
     im.save(salida, quality=calidad_jpg, subsampling=0, dpi=(300, 300)); print("listo:", salida, im.size)
     if mostrar:
         try:
             from IPython.display import display; display(im.resize((ancho // 4, H // 4)))
         except Exception: pass
+    _P(1.0, "Listo")
     return salida
