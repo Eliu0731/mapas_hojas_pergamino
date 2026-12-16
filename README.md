@@ -17,6 +17,15 @@ generar_hoja("Polo", dem15="gem15", ancho=6000, geomorfologia=True)   # cuadrant
 **Calidad:** en Colab se elige con `CALIDAD` (borrador 3000 px, normal 6000, alta 9000, máxima 12000; `ANCHO_MANUAL` la reemplaza). En Python: `ancho=` y `calidad_jpg=`. Más píxeles tardan más y gastan más RAM (≈2 GB a 3000 px, ≈3,7 GB a 6000, ≈6,5 GB a 9000, ≈10 GB a 12000). El DEM de 15 m fija el detalle real del relieve; por encima de ~6000 px ganan nitidez las líneas, los nombres y los ríos.
 
 **Etiquetas:** en Colab, `ETIQUETAS` ofrece «todas», «solo picos y montañas», «solo ríos y agua», «solo poblados» o «elegir con casillas». En Python: `etiquetas=["picos", "sierras"]` (grupos: `poblados`, `parajes`, `picos`, `sierras`, `rios`, `agua`, `sabanas`). Los nombres de ríos van en curva, sobre el cauce dibujado; si un río no tiene tramo dibujado donde rotularlo, se omite.
+Los ríos se rotulan de mayor a menor caudal, cada nombre en su propio tramo (un arroyo no se corre aguas abajo por el río principal) y un río de OSM que entra y sale de la hoja cuenta aunque la mitad de su trazo quede fuera; así aparece, por ejemplo, el **Río Yuna** en Bonao (6172 IV).
+
+**Estilo del relieve:** en Colab, `ESTILO_RELIEVE`; en Python, `estilo_relieve=` (`estilos_relieve.py`):
+- `pergamino`: el de siempre (verde → caqui).
+- `eduard`: sombreado al modo del programa Eduard (formas generalizadas, luz que gira para quedar perpendicular a cada sierra, llanos neutros, más contraste en lo alto, textura de Leland Brown) con tintas de rojo a rosa.
+- `eduard_gris`: solo ese sombreado, gris sobre crema.
+- `suizo` y `ocre`: el mismo sombreado con paletas de verdes y cremas o de desierto.
+
+Se afina con `azimut`, `altura`, `macro_m` (generalización), `ajuste_luz` (grados que gira la luz), `perspectiva` y `textura`, por ejemplo `generar_hoja("Bonao", dem15="gem15", estilo_relieve="eduard", ajuste_luz=20)`. Se luce en la variante pergamino + nombres; en las otras la capa de encima tapa casi todo el relieve.
 
 ## Abrir en Colab
 - [Hoja 1:50 000 (pergamino · textura · geología)](https://colab.research.google.com/github/Eliu0731/mapas_hojas_pergamino/blob/main/mapa_hoja_colab.ipynb)

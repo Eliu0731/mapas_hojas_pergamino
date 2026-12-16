@@ -80,3 +80,6 @@ Los ríos se derivan del DEM con acumulación de flujo (`pyflwdir`, a 30 m, sali
 
 ### Red de ríos propia (4-dic-2026)
 `generar_mapa_rios("Ocoa", limites=lim, diseno="terreno", rios="Red densa_rios.gpkg")`. Lee solo los tramos de la provincia (filtro espacial; un gpkg nacional de 180 MB no es problema), acepta cualquier CRS, y dibuja el grosor según el orden de Strahler (`campo_orden="strahler"`; `orden_min=2` quita los arroyos de orden 1). `recorte_borde_m` (120 por defecto con ríos propios) quita el falso «río» que las redes extraídas de un DEM recortado dejan pegado al límite provincial.
+
+### Hoja 1:50 000: Río Yuna y relieve estilo Eduard (16-dic-2026)
+En Bonao (6172 IV) no salía «Río Yuna»: los nombres de arroyos podían correrse aguas abajo y ocupar el cauce principal, el punto del Yuna en GeoNames está en la desembocadura (fuera de la hoja) y una vía de OSM se descartaba si la mitad de su trazo caía fuera. Ahora cada río se rotula en su propio tramo (hasta la confluencia o a lo largo de su trazo de OSM), de mayor a menor caudal, y los tramos de OSM del mismo río se unen. Nuevo `estilos_relieve.py` con los estilos `eduard`, `eduard_gris`, `suizo` y `ocre` (`estilo_relieve=` en `generar_hoja`, `ESTILO_RELIEVE` en el cuaderno).
