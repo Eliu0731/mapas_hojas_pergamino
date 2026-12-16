@@ -284,6 +284,20 @@ def _curvas(Pu, inter, indice, u):
 
 
 # ------------------------------------------------------------------ etiquetas
+# Rótulos de sierras, firmes y cuchillas: (fuente, tamaño base, espaciado, mayúsculas)
+ESTILOS_SIERRAS = {"espaciado": ("Gelasio-Italic.ttf", 21.0, 0.30, True),     # el de siempre: mayúsculas cursivas muy espaciadas
+                   "fino": ("Poppins-Regular.ttf", 20.0, 0.24, True),            # mayúsculas finas, más discretas
+                   "cursiva": ("Gelasio-Italic.ttf", 20.0, 0.08, False)}       # cursiva normal, como un río grande
+TAM_SIERRAS = {"pequeño": 0.55, "mediano": 0.75, "grande": 1.0}
+
+
+def _tam_sierras(t):
+    if t in (None, False, "no", 0): return 0.0                                     # sin rótulos de sierras
+    if isinstance(t, (int, float)): return float(t)
+    if t not in TAM_SIERRAS: raise ValueError(f"tam_sierras {t!r}: usa {list(TAM_SIERRAS)} o un número")
+    return TAM_SIERRAS[t]
+
+
 GRUPOS_ETIQUETAS = {"poblados": ("ciudad", "pueblo"), "parajes": ("paraje",), "picos": ("cumbre",), "sierras": ("sierra", "relieve"),
                     "rios": ("rio",), "agua": ("agua",), "sabanas": ("sabana",)}
 
@@ -382,8 +396,10 @@ def _texto_curvo(txt, fo, tracking, xs, ys, lift, max_giro=118.0, max_paso=30.0)
 def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, salida=None, trabajo="trabajo_hoja", ancho=6000, exageracion=1.6,
                  umbral_rios_km2=1.5, nombres=True, anio_lc=2024, credito_dem=None, mostrar=True,
                  curvas=None, indice=5, textura=False, pdf=None, mezcla_color=0.18, geologia=False, pdf_geologia=None, geomorfologia=False, pdf_geomorfologia=None, calidad_jpg=95, etiquetas=None,
-                 estilo_relieve="pergamino", progreso=None, **ajustes_relieve):
+                 estilo_relieve="pergamino", progreso=None, estilo_sierras="espaciado", tam_sierras="mediano", **ajustes_relieve):
     _P = progreso or (lambda f, t="": None)                                     # progreso(fraccion 0-1, texto): para la barra del panel
+    if estilo_sierras not in ESTILOS_SIERRAS: raise ValueError(f"estilo_sierras {estilo_sierras!r}: usa {list(ESTILOS_SIERRAS)}")
+    _tam_sierras(tam_sierras)
     h0 = HOJAS.get(nombre, {})
     if not h0 and not bbox:                                                      # cualquier hoja del catálogo de la Biblioteca PCL (UT Austin)
         import hojas
@@ -568,6 +584,7 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
             gs = [etiquetas] if isinstance(etiquetas, str) else list(etiquetas); mal = [g for g in gs if g not in GRUPOS_ETIQUETAS]
             if mal: raise ValueError(f"etiquetas desconocidas {mal}; usa {list(GRUPOS_ETIQUETAS)}")
             ok_cl = {c for g in gs for c in GRUPOS_ETIQUETAS[g]}; its = [it for it in its if it["clase"] in ok_cl]
+        if not _tam_sierras(tam_sierras): its = [it for it in its if it["clase"] != "sierra"]
         grafo = None
         if segs is not None and len(segs[0]):
             try: grafo = _GrafoRios(segs, lambda r, c: P2(X0 + c * cs, Y1 - r * cs))
@@ -738,7 +755,13 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
                         dr.polygon([(cx, cy - tr_), (cx + tr_, cy + 0.85 * tr_), (cx - tr_, cy + 0.85 * tr_)], fill=(250, 248, 238), outline=(30, 30, 24)); break
             elif cl in ("rio", "agua", "relieve", "sierra", "sabana"):
                 est = {"rio": (10.4, 0.06), "agua": (10.6, 0.10), "relieve": (10.2, 0.05), "sierra": (21.0, 0.30), "sabana": (10.0, 0.22)}[cl]
-                txt = nom.upper() if cl == "sierra" else nom
+                fuente = "Gelasio-Italic.ttf"
+                if cl == "sierra":                                                  # sierras, firmes y cuchillas: estilo y tamaño a escoger, sin pasar de ~30 % del ancho
+                    fuente, t0, trk, mayus = ESTILOS_SIERRAS[estilo_sierras]; est = (t0 * _tam_sierras(tam_sierras), trk)
+                    txt = nom.upper() if mayus else nom
+                    adv_, tr_ = _avance(txt, _f(fuente, est[0] * u), est[1]); larg = sum(adv_) + tr_ * (len(txt) - 1)
+                    if larg > 0.30 * sw: est = (est[0] * 0.30 * sw / larg, est[1])
+                else: txt = nom
                 if cl == "rio":                                                    # sobre el curso del río, en curva
                     rc = rio_curvo(nom, cx, cy, it)
                     if rc is None: continue
@@ -750,10 +773,10 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
                 azul = cl in ("rio", "agua"); tc, hl = tintas(cx, cy, azul)
                 if cl == "sierra": tc, hl = ((60, 46, 28), (250, 244, 222)) if lum(cx, cy) >= 108 else ((250, 244, 222), (30, 22, 10))
                 if cl == "sabana": tc, hl = ((70, 78, 40), (250, 245, 225)) if lum(cx, cy) >= 108 else ((240, 240, 205), (24, 26, 12))
-                fo = _f("Gelasio-Italic.ttf", est[0] * u); nx, ny = -math.sin(math.radians(a0)), -math.cos(math.radians(a0))
+                fo = _f(fuente, est[0] * u); nx, ny = -math.sin(math.radians(a0)), -math.cos(math.radians(a0))
                 for esc in (1.0, 0.85, 0.7, 0.55):
                     if ok: break
-                    fo = _f("Gelasio-Italic.ttf", est[0] * u * esc); lay = mh._capa_texto(txt, fo, est[1], a0); tw, th = lay.size
+                    fo = _f(fuente, est[0] * u * esc); lay = mh._capa_texto(txt, fo, est[1], a0); tw, th = lay.size
                     offs = [0] if cl in ("sierra", "sabana") else [0, 1, -1, 2, -2]
                     cand = [(dl * 0.55 * lay.width * (1 if abs(a0) < 80 else 0.6), dn) for dn in offs for dl in (0, 0.4, -0.4, 0.8, -0.8)] if cl in ("rio", "agua", "relieve") else \
                            [(dl * 0.9 * lay.width, dn * lay.height) for dn in (0, 1.2, -1.2, 2.4, -2.4) for dl in (0, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5)]

@@ -87,7 +87,13 @@ def mostrar(carpeta="salidas_hoja"):
     capas = [("Pueblos", "poblados"), ("Parajes", "parajes"), ("Picos", "picos"), ("Montañas", "sierras"), ("Ríos", "rios"), ("Agua", "agua"), ("Sabanas", "sabanas")]
     cbs = {g: W.Checkbox(value=True, description=d, indent=False, layout=W.Layout(width="110px")) for d, g in capas}
     capas_lbl = W.HTML("<span style='font:12px sans-serif;color:#555'>Nombres sobre la hoja (GeoNames y OpenStreetMap). Desmarca todo para una hoja sin nombres:</span>")
-    caja_capas = W.VBox([capas_lbl, W.HBox([cbs[g] for g in ("poblados", "parajes", "picos", "sierras")]), W.HBox([cbs[g] for g in ("rios", "agua", "sabanas")])])
+    dd_tsie = W.Dropdown(options=[("No mostrar", "no"), ("Pequeño", "pequeño"), ("Mediano", "mediano"), ("Grande (el de antes)", "grande")], value="mediano",
+                         description="Sierras: tamaño", layout=ancho("300px"), style=est)
+    dd_esie = W.Dropdown(options=[("Mayúsculas espaciadas", "espaciado"), ("Mayúsculas finas", "fino"), ("Cursiva", "cursiva")], value="espaciado",
+                         description="Sierras: letra", layout=ancho("300px"), style=est)
+    sie_lbl = W.HTML("<span style='font:12px sans-serif;color:#555'>Rótulos grandes de sierras, firmes y cuchillas (si desmarcas «Montañas» tampoco salen):</span>")
+    caja_capas = W.VBox([capas_lbl, W.HBox([cbs[g] for g in ("poblados", "parajes", "picos", "sierras")]), W.HBox([cbs[g] for g in ("rios", "agua", "sabanas")]),
+                         sie_lbl, W.HBox([dd_tsie, dd_esie])])
     cb_desc = W.Checkbox(value=True, description="Descargar al terminar (JPG y CSV de nombres)", indent=False, layout=W.Layout(width="420px"))
     b_gen = W.Button(description="Generar hoja", button_style="primary", icon="map", layout=W.Layout(width="200px"))
     barra = W.FloatProgress(value=0, min=0, max=1, description="Progreso", bar_style="info", layout=W.Layout(width="560px"), style=est)
@@ -163,7 +169,8 @@ def mostrar(carpeta="salidas_hoja"):
                     luz = dict(ambiente=s_amb.value, gris_min=s_gris.value, crestas=s_cre.value, sombra=s_som.value)
                     if dd_est.value != "pergamino": luz["multidireccional"] = s_multi.value
                 sal = mapa_hoja.generar_hoja(**luz, estilo_relieve=dd_est.value, dem15=dem, ancho=an, calidad_jpg=jpg, etiquetas=etq_sel if len(etq_sel) < len(cbs) else None,
-                                             exageracion=n_exa.value, umbral_rios_km2=n_rios.value, nombres=nombres, salida=sal, mostrar=False, progreso=prog, **extra, **kw)
+                                             exageracion=n_exa.value, umbral_rios_km2=n_rios.value, nombres=nombres, salida=sal, mostrar=False, progreso=prog,
+                                             tam_sierras=dd_tsie.value, estilo_sierras=dd_esie.value, **extra, **kw)
                 from PIL import Image
                 Image.MAX_IMAGE_PIXELS = None
                 im = Image.open(sal); im.thumbnail((1600, 1600)); vp = os.path.join(carpeta, "_vista.jpg"); im.convert("RGB").save(vp, quality=90); display(IPImage(vp))

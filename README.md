@@ -31,6 +31,8 @@ Los ríos se rotulan de mayor a menor caudal, cada nombre en su propio tramo (un
 
 **Luz:** todos los estilos llevan luz ambiental (valles encajados algo más oscuros, filos algo más claros, sin sombras duras) y un gris mínimo para que ninguna ladera quede negra; los estilos tipo Eduard mezclan además luces de varias direcciones con la principal. El sombreado se calcula sobre el DEM remuestreado en cúbico (≈1,5× más fino) y se amplía en bicúbico. En el pergamino verde las laderas en sombra salen aclaradas (fuerza de la sombra 0,6; 1 = como antes). En el panel: «Ajustar la luz a mano» → «Fuerza de la sombra». En Python: `sombra`, `ambiente`, `gris_min`, `crestas`, `multidireccional`, `radio_ambiente_m`.
 
+**Rótulos de sierras:** los nombres grandes de sierras, firmes y cuchillas tienen tamaño (no mostrar, pequeño, mediano, grande) y letra (mayúsculas espaciadas, mayúsculas finas, cursiva) en el panel; por defecto mediano. Ninguno pasa de ~30 % del ancho de la hoja. En Python: `tam_sierras=` y `estilo_sierras=`.
+
 Se afina con `azimut`, `altura`, `macro_m` (generalización), `ajuste_luz` (grados que gira la luz), `perspectiva` y `textura`, por ejemplo `generar_hoja("Bonao", dem15="gem15", estilo_relieve="eduard", ajuste_luz=20)`. Se luce en la variante pergamino + nombres; en las otras la capa de encima tapa casi todo el relieve.
 
 ## Abrir en Colab
