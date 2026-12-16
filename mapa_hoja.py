@@ -906,7 +906,9 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
     _texto(dr, (xr, by0 + 17 * u), lin2, _f("Poppins-Light.ttf", 9.2 * u), (96, 86, 62), tracking=0.05, anchor="r")
     _texto(dr, (xr, by0 + 34 * u), "Diseño estilo pergamino · Elaboración: @Elisaury Suarez", _f("Poppins-Light.ttf", 9.2 * u), (96, 86, 62), tracking=0.05, anchor="r")
     _P(0.96, "Guardando la imagen…")
-    im.save(salida, quality=calidad_jpg, subsampling=0, dpi=(300, 300)); print("listo:", salida, im.size)
+    if salida.lower().endswith(".png"): im.save(salida, optimize=False, compress_level=6, dpi=(300, 300))       # PNG: sin pérdida
+    else: im.save(salida, quality=calidad_jpg, subsampling=0, dpi=(300, 300))
+    print("listo:", salida, im.size)
     if mostrar:
         try:
             from IPython.display import display; display(im.resize((ancho // 4, H // 4)))

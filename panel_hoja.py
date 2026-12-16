@@ -152,7 +152,9 @@ def mostrar(carpeta="salidas_hoja"):
     sie_lbl = W.HTML("<span style='font:12px sans-serif;color:#555'>Rótulos grandes de sierras, firmes y cuchillas (si desmarcas «Montañas» tampoco salen):</span>")
     caja_capas = W.VBox([capas_lbl, W.HBox([cbs[g] for g in ("poblados", "parajes", "picos", "sierras")]), W.HBox([cbs[g] for g in ("rios", "agua", "sabanas")]),
                          sie_lbl, W.HBox([dd_tsie, dd_esie])])
-    cb_desc = W.Checkbox(value=True, description="Descargar al terminar (JPG y CSV de nombres)", indent=False, layout=W.Layout(width="420px"))
+    dd_fmt = W.ToggleButtons(options=[("JPG", "jpg"), ("PNG", "png")], value="jpg", description="Formato", style={"description_width": "130px", "button_width": "90px"},
+                             tooltips=["Archivo más liviano", "Sin pérdida, archivo más pesado"])
+    cb_desc = W.Checkbox(value=True, description="Descargar al terminar (solo la hoja)", indent=False, layout=W.Layout(width="420px"))
     b_gen = W.Button(description="Generar hoja", button_style="primary", icon="map", layout=W.Layout(width="200px"))
     barra = W.FloatProgress(value=0, min=0, max=1, description="Progreso", bar_style="info", layout=W.Layout(width="560px"), style=est)
     etq = W.HTML("<span style='font:12px sans-serif;color:#555'>En espera</span>")
@@ -188,7 +190,7 @@ def mostrar(carpeta="salidas_hoja"):
         except ImportError: print("(fuera de Colab: los archivos quedan en", os.path.abspath(carpeta), ")")
 
     def refrescar_hist():
-        hist.options = sorted(f for f in os.listdir(carpeta) if f.endswith(".jpg") and not f.startswith("_")) if os.path.isdir(carpeta) else []
+        hist.options = sorted(f for f in os.listdir(carpeta) if f.lower().endswith((".jpg", ".png")) and not f.startswith("_")) if os.path.isdir(carpeta) else []
 
     def generar(_):
         b_gen.disabled = True; barra.bar_style = "info"; prog(0.0, "Iniciando…")
@@ -228,7 +230,7 @@ def mostrar(carpeta="salidas_hoja"):
                 if n_ancho.value: an = int(n_ancho.value)
                 if an > 12000: print("AVISO: más de 12000 px puede agotar la RAM de Colab")
                 base = (kw["nombre"].split(" · ")[0]).lower().replace(" ", "_")
-                sal = os.path.join(carpeta, f"hoja_{base}_{v}_{dd_est.value}.jpg")
+                sal = os.path.join(carpeta, f"hoja_{base}_{v}_{dd_est.value}.{dd_fmt.value}")
                 print(f"Generando {rotulo} · { {b: a for a, b in VARIANTES}[v] } · relieve {dd_est.value} · {an} px…")
                 luz = {}
                 if cb_luz.value:
@@ -245,7 +247,7 @@ def mostrar(carpeta="salidas_hoja"):
                 fuente_r = ("ríos de tu capa (" + os.path.basename(rios) + ")") if rios else "ríos calculados del relieve" + (" (no encontré tu capa)" if dd_rios.value == "propia" and v != "textura" else "")
                 refrescar_hist(); barra.bar_style = "success" if (rios or dd_rios.value != "propia" or v == "textura") else "warning"
                 prog(1.0, f"Listo en {(time.time() - t0) / 60:.1f} min · {fuente_r}")
-                if cb_desc.value: descargar([sal, sal.rsplit(".", 1)[0] + "_nombres.csv"])
+                if cb_desc.value: descargar([sal])                                 # solo la hoja (el CSV de nombres queda en la carpeta)
             except BaseException as e:
                 if isinstance(e, KeyboardInterrupt): raise
                 barra.bar_style = "danger"; etq.value = "<span style='font:12px sans-serif;color:#b00'>Falló (ver detalle abajo)</span>"
@@ -255,10 +257,10 @@ def mostrar(carpeta="salidas_hoja"):
 
     def redescargar(_):
         with out:
-            if hist.value: descargar([os.path.join(carpeta, hist.value), os.path.join(carpeta, hist.value.rsplit(".", 1)[0] + "_nombres.csv")])
+            if hist.value: descargar([os.path.join(carpeta, hist.value)])
     b_redesc.on_click(redescargar); refrescar_hist()
     panel = W.VBox([W.HTML("<h3>Hoja topográfica 1:50 000 · estilo pergamino</h3><div style='font:12px sans-serif;color:#555'>Elige la hoja, la variante, el estilo del relieve y los nombres, "
                            "y pulsa <b>Generar hoja</b>. La barra muestra cómo va. Puedes repetir con otra hoja o estilo sin volver a ejecutar la celda.</div>"),
-                    dd_hoja, caja_otra, tb_var, caja_geo, t_geom, dd_est, cb_luz, caja_luz, dd_dem, t_ruta, dd_cal, W.HBox([n_ancho, n_exa]), dd_rios, caja_rios, n_rios, caja_capas, cb_desc,
+                    dd_hoja, caja_otra, tb_var, caja_geo, t_geom, dd_est, cb_luz, caja_luz, dd_dem, t_ruta, dd_cal, W.HBox([n_ancho, n_exa]), dd_rios, caja_rios, n_rios, caja_capas, dd_fmt, cb_desc,
                     b_gen, barra, etq, out, W.HBox([hist, b_redesc])])
     display(panel); return dict(hoja=dd_hoja, generar=generar, panel=panel)
