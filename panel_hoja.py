@@ -34,6 +34,11 @@ def dem_drive(ruta=""):
     return "dem15_local.tif"
 
 
+# Capa de ríos por defecto (Geoside, en el Drive de @elisaurysuárez, compartida con enlace). Se puede cambiar en «Archivo de ríos»
+# o con ph.mostrar(rios="otro enlace o ruta").
+RIOS_DEFECTO = "https://drive.google.com/file/d/1U7uYU9EZdt9avHJ8TLM_WdEgBLhu8NdB/view?usp=drive_link"
+
+
 def id_drive(txt):
     """ID de un archivo de Google Drive a partir de su enlace (…/file/d/ID/…, …?id=ID) o del ID solo; None si no lo es."""
     import re
@@ -172,10 +177,10 @@ def mostrar(carpeta="salidas_hoja", rios=None):
     dd_rios = W.Dropdown(options=[("Mi capa de ríos (Geoside u otra)", "propia"), ("Calculados del relieve (DEM)", "dem")], value="propia",
                          description="Ríos", layout=ancho(), style=est)
     _ult = os.path.expanduser("~/.rios_hoja.txt")                                # el último enlace o ruta que funcionó (vale mientras dure la sesión de Colab)
-    t_rios = W.Text(value=rios or (open(_ult).read().strip() if os.path.exists(_ult) else ""), description="Archivo de ríos",   # rios=: enlace fijo desde la celda placeholder="enlace de Drive, ruta, o vacío = buscar rios_geoside en Colab y Drive", layout=ancho(), style=est)
+    t_rios = W.Text(value=rios or RIOS_DEFECTO, description="Archivo de ríos", placeholder="enlace de Drive, ruta, o vacío = buscar rios_geoside en Colab y Drive", layout=ancho(), style=est)
     t_rios_c = W.Text(value="NOMBRE", description="Campo del nombre", layout=ancho("300px"), style=est)
     rios_lbl = W.HTML("<span style='font:12px sans-serif;color:#555'>Con tu capa se dibujan tus ríos y se rotulan con su nombre (sin «Canal» ni «Cauce abandonado»). "
-                      "Pega aquí el enlace de Drive del archivo (.zip o .gpkg), escribe su ruta, o déjalo vacío para buscarlo en Colab y en tu Drive.</span>")
+                      "Ya viene tu capa de Geoside (enlace de Drive). Puedes pegar otro enlace de Drive o una ruta, o dejarlo vacío para buscar rios_geoside en Colab y en tu Drive.</span>")
     caja_rios = W.VBox([rios_lbl, t_rios, t_rios_c])
     capas = [("Pueblos", "poblados"), ("Parajes", "parajes"), ("Picos", "picos"), ("Montañas", "sierras"), ("Ríos", "rios"), ("Agua", "agua"), ("Sabanas", "sabanas")]
     cbs = {g: W.Checkbox(value=True, description=d, indent=False, layout=W.Layout(width="110px")) for d, g in capas}

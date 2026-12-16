@@ -93,3 +93,4 @@ Búsqueda de la capa de ríos más amplia: también «rios_geoside (1).zip», su
 Descarga: el panel descarga solo la hoja, en JPG o PNG (control «Formato»); el CSV de nombres ya no se descarga (queda en `salidas_hoja`). `generar_hoja` guarda PNG si `salida` termina en .png.
 «Archivo de ríos» acepta el enlace de Google Drive del archivo (o su ID): lo baja una vez a Colab (gdown si está compartido con enlace; si no, con la cuenta de Google) y recuerda el último enlace que funcionó mientras dure la sesión.
 `ph.mostrar(rios="enlace de Drive o ruta")` deja fijo el archivo de ríos en «Archivo de ríos» (para ponerlo en tu copia del cuaderno sin publicarlo en el repositorio).
+El panel trae fijo el enlace de Drive de la capa de ríos de Geoside (`RIOS_DEFECTO` en panel_hoja.py), a pedido de la autora; el archivo debe seguir compartido con «cualquiera con el enlace».
