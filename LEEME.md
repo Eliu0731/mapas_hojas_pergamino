@@ -97,3 +97,6 @@ El panel trae fijo el enlace de Drive de la capa de ríos de Geoside (`RIOS_DEFE
 
 ## Corregir nombres de lugares
 `correcciones_nombres.json` cambia nombres que vienen mal de GeoNames u OSM y los pone en su cima. Cada entrada lleva los nombres viejos (`de`), el nombre bueno (`a`), la clase (`cumbre`) y el punto `lon`/`lat` de la cima; `cota` es opcional (si falta, la altura sale del relieve). Ya trae, en Villa Altagracia, «Monte Siete Picos» → «Loma Siete Picos» y «Monte Mogote» → «Loma Novillero».
+
+## Nombres en el mar
+Los poblados y parajes cuyo punto cae en el mar (o en un lago grande) no se dibujan: en el agua solo van los nombres azules, como Bahía de Ocoa. El mar sale de las celdas sin datos del DEM (`dem_15m_recorte_sin_datos.tif`, que se crea al recortar; una hoja ya recortada sin ese archivo se recorta otra vez una sola vez) y del agua de la cobertura.

@@ -44,8 +44,8 @@ def recortar_dem(ruta, bbox, trabajo, res=15.0, margen_m=1500.0):
     import rasterio
     from rasterio.warp import reproject, Resampling
     from rasterio.transform import from_origin
-    os.makedirs(trabajo, exist_ok=True); salida = os.path.join(trabajo, f"dem_{int(res)}m_recorte.tif")
-    if os.path.exists(salida): return salida
+    os.makedirs(trabajo, exist_ok=True); salida = os.path.join(trabajo, f"dem_{int(res)}m_recorte.tif"); sin_datos = salida.replace(".tif", "_sin_datos.tif")
+    if os.path.exists(salida) and os.path.exists(sin_datos): return salida      # (sin la máscara del mar, se rehace una vez)
     if ruta == "gem15":
         import gem15; ruta = gem15.fuentes(bbox); print("DEM: GEM-15 (Google) ·", ", ".join(u.split("/gem-15/")[1] for u in ruta))
     rutas = ruta if isinstance(ruta, (list, tuple)) else [ruta]
@@ -64,6 +64,8 @@ def recortar_dem(ruta, bbox, trabajo, res=15.0, margen_m=1500.0):
         z = np.where(np.isnan(z), zi, z)
     z[(z < -200) | (z > 4000)] = np.nan
     if np.isnan(z).all(): raise SystemExit("El DEM no cubre la hoja (todo nodata). Revisa la ruta o el sistema de coordenadas.")
+    with rasterio.open(sin_datos, "w", driver="GTiff", width=w, height=h, count=1, dtype="uint8", crs=f"EPSG:{mc.EPSG}", transform=tf, compress="deflate") as d:
+        d.write(np.isnan(z).astype(np.uint8), 1)                                  # celdas sin datos (el mar): para no poner poblados en el agua
     if np.isnan(z).any(): z = z[tuple(ndi.distance_transform_edt(np.isnan(z), return_distances=False, return_indices=True))]
     print(f"  recorte {w}×{h} a {res:g} m · cota {np.nanmin(z):.0f}–{np.nanmax(z):.0f} m")
     with rasterio.open(salida, "w", driver="GTiff", width=w, height=h, count=1, dtype="float32", crs=f"EPSG:{mc.EPSG}", transform=tf, compress="deflate") as d:
@@ -200,6 +202,31 @@ def _corregir_nombres(items, bbox, radio_km=3.0):
         if c.get("cota") is not None: it["cota"] = float(c["cota"])
         print(f"  nombre corregido: {nuevo}")
     return items
+
+
+def _mascara_mar(z0, cs, agua_lc=None, dentro_m=150.0, sin_datos=None, X0=None, Y1=None):
+    """Mar y lagos grandes, a más de `dentro_m` de la orilla. Viene de las celdas sin datos del DEM (el mar; el recorte las rellena con
+    la costa más cercana) y del agua de la cobertura si la hay. Sin esa máscara, se buscan las manchas del todo planas."""
+    z = np.asarray(z0, np.float64); it = lambda m: max(1, int(round(m / cs))); fl = None
+    if sin_datos and os.path.exists(sin_datos):
+        try:
+            import rasterio
+            from rasterio.warp import reproject, Resampling
+            from rasterio.transform import from_origin
+            fl = np.zeros(z.shape, np.uint8)
+            with rasterio.open(sin_datos) as s:
+                reproject(rasterio.band(s, 1), fl, dst_transform=from_origin(X0, Y1, cs, cs), dst_crs=f"EPSG:{mc.EPSG}", resampling=Resampling.nearest)
+            fl = fl > 0
+        except Exception as e: print("  sin máscara del mar:", repr(e)[:80]); fl = None
+    if fl is None:
+        rng = ndi.maximum_filter(z, 3) - ndi.minimum_filter(z, 3)
+        fl = ndi.binary_opening(ndi.binary_closing(rng < 1e-4, iterations=it(90)), iterations=it(45))
+    if agua_lc is not None and agua_lc.shape == z.shape: fl = fl | ndi.binary_opening(agua_lc, iterations=it(45))
+    lab, n = ndi.label(fl)
+    if not n: return np.zeros(z.shape, bool)
+    sz = ndi.sum(fl, lab, range(1, n + 1)) * cs * cs / 1e6
+    m = ndi.binary_fill_holes(np.isin(lab, 1 + np.flatnonzero(sz > 0.5)))
+    return ndi.binary_erosion(m, iterations=it(dentro_m))
 
 
 def _recortar_trazo(pts, bbox, margen=0.01):
@@ -465,7 +492,7 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
     url = h0.get("url"); bbox = bbox or h0.get("bbox"); codigo = codigo or h0.get("codigo", ""); subtitulo = subtitulo if subtitulo is not None else h0.get("sub", "República Dominicana")
     if not bbox: raise SystemExit("Indica bbox=(lon0, lat0, lon1, lat1) del marco de la hoja")
     slug = "".join(c if c.isalnum() else "_" for c in nombre.lower()); trabajo = os.path.join(trabajo, slug); os.makedirs(trabajo, exist_ok=True); salida = salida or f"hoja_{slug}.jpg"
-    _P(0.04, "Preparando el marco de la hoja…")
+    _P(0.04, "Preparando el marco de la hoja…"); agua_lc = None
     # ---- marco como «provincia» (archivo vectorial con el rectángulo de la hoja) ----
     import geopandas as gpd
     from shapely.geometry import Polygon
@@ -537,8 +564,9 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
         col = base * ta[..., None] + col * (1 - ta[..., None]); del tex, base, d
     else:
         try:
+            agua_lc = None
             D = mc.cargar_datos(nombre, trabajo, anio_lc, dem, (), sin_lc=False); K = int(round(cs / 10))
-            lcw = (D["lc"][::K, ::K][:h2, :w2] == 1).astype(np.float32)
+            lcw = (D["lc"][::K, ::K][:h2, :w2] == 1).astype(np.float32); agua_lc = lcw > 0.5
             lcw = np.asarray(Image.fromarray(lcw).resize((Wu, Hu), Image.BILINEAR)); lcw = ndi.gaussian_filter(lcw, 0.8 * f / 2)
             col = col * (1 - 0.92 * lcw[..., None]) + np.array([156, 186, 214], np.float32) * 0.92 * lcw[..., None]
         except Exception as e: print("sin cobertura de agua:", repr(e)[:90])
@@ -790,8 +818,13 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
         def plana(a):
             a = (a + 180) % 360 - 180
             return a - 180 if a > 90 else a + 180 if a < -90 else a
+        mar = _mascara_mar(P["z0"], cs, agua_lc, sin_datos=(dem.replace(".tif", "_sin_datos.tif") if isinstance(dem, str) else None), X0=X0, Y1=Y1)                                  # poblados y parajes cuyo punto cae en el mar (o en un lago) no llevan punto negro:
+        en_mar = []                                                               # en el agua solo van los nombres azules (Bahía de Ocoa)
         for it in its:
             cl, nom = it["clase"], it["nombre"]; cx, cy = P2(it["x"], it["y"]); ok = False
+            if cl in ("ciudad", "pueblo", "paraje"):
+                j_, i_ = int((it["x"] - X0) / cs), int((Y1 - it["y"]) / cs)
+                if 0 <= i_ < mar.shape[0] and 0 <= j_ < mar.shape[1] and mar[i_, j_]: en_mar.append(nom); omitidos.append(nom); continue
             if cl != "cumbre":                                                      # puntos sobre el borde del marco (centroides): se meten un poco
                 ins = (60 if cl == "sierra" else 16) * u; cx = min(max(cx, ox + ins), ox + sw - ins); cy = min(max(cy, oy + ins), oy + sh - ins)
             if not (ox < cx < ox + sw and oy < cy < oy + sh): omitidos.append(nom); borde.append(nom); continue
@@ -889,6 +922,7 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
                             fijar(rt); tc, hl = ((70, 44, 22), (248, 236, 205)) if lum(px_c, py_c) >= 100 else ((250, 238, 200), (40, 24, 10))
                             pintar(lay, px_c - lay.width / 2, py_c - lay.height / 2, tc, hl, max(1, int(1.2 * u))); nlab += 1; break
             print(f"  {nlab} cotas en curvas maestras")
+        if nombres and en_mar: print(f"  en el mar (sin punto negro): {', '.join(en_mar)}")
         if nombres: print(f"  nombres: {len(colocados)} colocados, {len(omitidos)} sin colocar ({len(borde)} fuera del marco)" + (f" ({', '.join(omitidos[:8])}{'…' if len(omitidos) > 8 else ''})" if omitidos else ""))
         if nombres:
           with open(os.path.splitext(salida)[0] + "_nombres.csv", "w", encoding="utf-8", newline="") as fh:
