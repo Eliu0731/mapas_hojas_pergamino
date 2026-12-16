@@ -56,10 +56,10 @@ def mostrar(carpeta="salidas_hoja"):
     dd_est = W.Dropdown(options=ESTILOS, value="pergamino", description="Estilo del relieve", layout=ancho(), style=est)
     cb_luz = W.Checkbox(value=False, description="Ajustar la luz a mano (si no, la de cada estilo)", indent=False, layout=W.Layout(width="420px"))
     sl = lambda d, v, mx: W.FloatSlider(value=v, min=0, max=mx, step=0.05, description=d, readout_format=".2f", layout=ancho(), style=est)
-    s_amb = sl("Luz ambiental", 0.30, 0.8); s_multi = sl("Varias direcciones", 0.35, 1.0); s_gris = sl("Gris mínimo", 0.30, 0.5); s_cre = sl("Crestas", 0.06, 0.4)
+    s_amb = sl("Luz ambiental", 0.30, 0.8); s_multi = sl("Varias direcciones", 0.35, 1.0); s_gris = sl("Gris mínimo", 0.30, 0.5); s_cre = sl("Crestas", 0.06, 0.4); s_som = sl("Fuerza de la sombra", 0.6, 1.0)
     ayuda_luz = W.HTML("<span style='font:12px sans-serif;color:#555'>Luz ambiental: oscurece los valles encajados. Varias direcciones: luces de apoyo que suavizan las sombras. "
-                       "Gris mínimo: ninguna ladera baja de ese brillo. Crestas: aclara los filos.</span>")
-    caja_luz = W.VBox([ayuda_luz, s_amb, s_multi, s_gris, s_cre])
+                       "Gris mínimo: ninguna ladera baja de ese brillo. Crestas: aclara los filos. Fuerza de la sombra: menos = laderas en sombra más claras.</span>")
+    caja_luz = W.VBox([ayuda_luz, s_som, s_amb, s_multi, s_gris, s_cre])
     dd_dem = W.Dropdown(options=DEMS, value="gem15", description="Relieve (DEM)", layout=ancho(), style=est)
     t_ruta = W.Text(description="Ruta en Drive", placeholder="vacío = buscar GEM15_DTM_15m_RD.tif", layout=ancho(), style=est)
     dd_cal = W.Dropdown(options=CALIDADES, value=(6000, 95), description="Calidad", layout=ancho(), style=est)
@@ -92,7 +92,7 @@ def mostrar(carpeta="salidas_hoja"):
         s_multi.layout.display = "none" if dd_est.value == "pergamino" else ""   # el pergamino ya usa varias luces
         if not cb_luz.value:                                                 # muestra los valores del estilo elegido
             ped = dd_est.value == "pergamino"
-            s_amb.value, s_gris.value, s_cre.value = (0.20, 0.17, 0.10) if ped else (0.30, 0.30, 0.06)
+            s_amb.value, s_gris.value, s_cre.value, s_som.value = (0.20, 0.17, 0.10, 0.6) if ped else (0.30, 0.30, 0.06, 1.0)
     for w_ in (dd_hoja, tb_var, dd_dem, cb_luz, dd_est): w_.observe(cambia, names="value")
     cambia()
 
@@ -142,7 +142,7 @@ def mostrar(carpeta="salidas_hoja"):
                 print(f"Generando {rotulo} · { {b: a for a, b in VARIANTES}[v] } · relieve {dd_est.value} · {an} px…")
                 luz = {}
                 if cb_luz.value:
-                    luz = dict(ambiente=s_amb.value, gris_min=s_gris.value, crestas=s_cre.value)
+                    luz = dict(ambiente=s_amb.value, gris_min=s_gris.value, crestas=s_cre.value, sombra=s_som.value)
                     if dd_est.value != "pergamino": luz["multidireccional"] = s_multi.value
                 sal = mapa_hoja.generar_hoja(**luz, estilo_relieve=dd_est.value, dem15=dem, ancho=an, calidad_jpg=jpg, etiquetas=etq_sel if len(etq_sel) < len(cbs) else None,
                                              exageracion=n_exa.value, umbral_rios_km2=n_rios.value, nombres=nombres, salida=sal, mostrar=False, progreso=prog, **extra, **kw)

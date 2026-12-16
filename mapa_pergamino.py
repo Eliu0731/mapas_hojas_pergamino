@@ -52,8 +52,9 @@ def _papel(H, W, semilla=7):
     return pap * (1 - 0.10 * r ** 2.2)[..., None], rng
 
 
-def _relieve(P, exag=2.0, vsat=1.0):
-    """Color del relieve (verde→olivo→caqui→marrón por altura) con sombreado multidireccional y textura de alta frecuencia."""
+def _relieve(P, exag=2.0, vsat=1.0, sombra=1.0):
+    """Color del relieve (verde→olivo→caqui→marrón por altura) con sombreado multidireccional y textura de alta frecuencia.
+    sombra: fuerza de las laderas en sombra (1 = la de siempre; menos = sombras más claras)."""
     z = P["zs"]; cs = P["cs"]; z0 = P["z0"]
     gy, gx = np.gradient(z * exag, cs); slope = np.arctan(np.hypot(gx, gy)); asp = np.arctan2(-gx, gy)
     hs = lambda az, alt: np.sin(np.radians(alt)) * np.cos(slope) + np.cos(np.radians(alt)) * np.sin(slope) * np.cos(np.radians(az) - asp)
@@ -61,6 +62,7 @@ def _relieve(P, exag=2.0, vsat=1.0):
     d = sum(w * hs(a, e) for a, e, w in ps) - sum(w * math.sin(math.radians(e)) for a, e, w in ps)
     hp = ndi.gaussian_filter(z0, 0.7) - ndi.gaussian_filter(z0, max(2.0, 160.0 / cs)); hp = np.clip(hp / (np.percentile(np.abs(hp), 98) + 1e-6), -1, 1)
     d = d + 0.30 * hp
+    if sombra != 1.0: d = np.where(d < 0, d * sombra, d)
     t = np.clip((z0 - P["zlo"]) / max(P["zhi"] - P["zlo"], 1.0), 0, 1) ** 0.85
     col = mh._rampa(t, RAMPA_NAT)
     emp = np.clip((np.degrees(np.arctan(np.hypot(*np.gradient(z0, cs)))) - 12) / 28, 0, 1)[..., None]

@@ -104,13 +104,14 @@ def _max_suave(a, b, k=0.06):
 
 def sombreado_eduard(z, cs, exag=1.6, azimut=315.0, altura=45.0, macro_m=90.0, micro=0.35, ajuste_luz=30.0,
                      llanos=0.5, perspectiva=0.45, textura=0.30, llano=0.88, contraste=1.15, zlo=None, zhi=None,
-                     multidireccional=0.35, gris_min=0.30, ambiente=0.30, crestas=0.06, radio_ambiente_m=300.0):
+                     multidireccional=0.35, gris_min=0.30, ambiente=0.30, crestas=0.06, radio_ambiente_m=300.0, sombra=1.0):
     """Sombreado gris 0..1 al estilo de la sombra «manual» de Eduard.
     z: alturas (m), cs: tamaño de celda (m). macro_m: radio de generalización de las formas; micro: fracción de detalle fino
     que se conserva (0 = muy generalizado, 1 = todo el detalle); ajuste_luz: giro máximo local de la luz (grados);
     llanos: textura en zonas llanas; perspectiva: contraste extra en lo alto (0 = sin efecto); llano: gris de lo llano.
     multidireccional: peso de la luz de varias direcciones (0 = solo la principal); gris_min: brillo mínimo de las sombras;
-    ambiente: cuánto oscurecen los valles por la luz ambiental; crestas: cuánto se aclaran los filos; radio_ambiente_m: alcance."""
+    ambiente: cuánto oscurecen los valles por la luz ambiental; crestas: cuánto se aclaran los filos; radio_ambiente_m: alcance;
+    sombra: fuerza de las laderas en sombra (1 = normal; menos = sombras más claras)."""
     z = z.astype(np.float32)
     zlo = float(np.percentile(z, 0.5)) if zlo is None else zlo; zhi = float(np.percentile(z, 99.8)) if zhi is None else zhi
     # 1) generalización: formas grandes + una parte del detalle fino
@@ -142,6 +143,7 @@ def sombreado_eduard(z, cs, exag=1.6, azimut=315.0, altura=45.0, macro_m=90.0, m
     t = np.clip((z - zlo) / max(zhi - zlo, 1.0), 0, 1)
     rel = rel * (1.0 + perspectiva * (2.0 * t - 1.0)); del t
     rel = np.tanh(1.6 * contraste * rel) / math.tanh(1.6)                   # curva suave: sin negros ni blancos quemados
+    if sombra != 1.0: rel = np.where(rel < 0, rel * sombra, rel)
     lum = llano + np.where(rel < 0, rel * llano * 0.78, rel * (1.0 - llano) * 0.95); del rel
     # 5) textura del terreno (Leland Brown) y detalle en lo llano
     if textura > 0 or llanos > 0:
@@ -159,7 +161,7 @@ def sombreado_eduard(z, cs, exag=1.6, azimut=315.0, altura=45.0, macro_m=90.0, m
 
 
 AJUSTES = ("azimut", "altura", "macro_m", "micro", "ajuste_luz", "llanos", "perspectiva", "textura", "llano", "contraste",
-           "multidireccional", "gris_min", "ambiente", "crestas", "radio_ambiente_m")
+           "multidireccional", "gris_min", "ambiente", "crestas", "radio_ambiente_m", "sombra")
 
 
 def _ampliar(a, forma):
@@ -175,7 +177,7 @@ def relieve_estilo(P, estilo="eduard", exag=1.6, P_nativo=None, sobremuestreo=1.
     """Color RGB float (0..255) del relieve en el estilo pedido. P = dict(z0, zs, cs, zlo, zhi) a la resolución de salida.
     P_nativo: la misma rejilla a su resolución original; si se da, el sombreado se calcula sobre ella remuestreada en cúbico
     `sobremuestreo` veces más fina (sin pasar de la salida) y se amplía a P en bicúbico.
-    kw: ajustes del sombreado (AJUSTES). En «pergamino» valen ambiente, crestas y radio_ambiente_m."""
+    kw: ajustes del sombreado (AJUSTES). En «pergamino» valen sombra, gris_min, ambiente, crestas y radio_ambiente_m."""
     if estilo not in ESTILOS: raise ValueError(f"estilo de relieve desconocido «{estilo}»; usa uno de {list(ESTILOS)}")
     raro = [k for k in kw if k not in AJUSTES]
     if raro: raise TypeError(f"ajustes de relieve desconocidos: {raro}; usa {list(AJUSTES)}")
@@ -183,7 +185,7 @@ def relieve_estilo(P, estilo="eduard", exag=1.6, P_nativo=None, sobremuestreo=1.
     forma = P["z0"].shape
     if ESTILOS[estilo] is None:                                             # pergamino: su sombreado multidireccional de siempre + luz ambiental
         from mapa_pergamino import _relieve
-        col = _relieve(P, exag)
+        col = _relieve(P, exag, sombra=kw.get("sombra", 0.6))                 # sombras algo más claras que en el pergamino de provincias
         amb, cre, gmin = kw.get("ambiente", 0.20), kw.get("crestas", 0.10), kw.get("gris_min", 0.17)
         if amb > 0 or cre > 0:
             val, cr = luz_ambiental(Q["z0"], Q["cs"], kw.get("radio_ambiente_m", 300.0), exag=max(1.0, exag * 0.6))
