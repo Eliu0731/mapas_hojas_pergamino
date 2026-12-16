@@ -92,3 +92,4 @@ Capa propia de ríos en la hoja: `generar_hoja(..., rios="rios_geoside.gpkg", ca
 Búsqueda de la capa de ríos más amplia: también «rios_geoside (1).zip», subcarpetas de /content y cualquier archivo con «geoside» o que empiece por «rio»; la ruta puede ser una carpeta. Si no la encuentra, la barra termina en naranja y dice «ríos calculados del relieve (no encontré tu capa)».
 Descarga: el panel descarga solo la hoja, en JPG o PNG (control «Formato»); el CSV de nombres ya no se descarga (queda en `salidas_hoja`). `generar_hoja` guarda PNG si `salida` termina en .png.
 «Archivo de ríos» acepta el enlace de Google Drive del archivo (o su ID): lo baja una vez a Colab (gdown si está compartido con enlace; si no, con la cuenta de Google) y recuerda el último enlace que funcionó mientras dure la sesión.
+`ph.mostrar(rios="enlace de Drive o ruta")` deja fijo el archivo de ríos en «Archivo de ríos» (para ponerlo en tu copia del cuaderno sin publicarlo en el repositorio).

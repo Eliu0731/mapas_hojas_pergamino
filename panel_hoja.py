@@ -137,7 +137,7 @@ def recargar_modulos():
             importlib.reload(m)
 
 
-def mostrar(carpeta="salidas_hoja"):
+def mostrar(carpeta="salidas_hoja", rios=None):
     import ipywidgets as W
     from IPython.display import display, Image as IPImage, clear_output
     recargar_modulos()                                                       # usa la versión recién descargada
@@ -172,7 +172,7 @@ def mostrar(carpeta="salidas_hoja"):
     dd_rios = W.Dropdown(options=[("Mi capa de ríos (Geoside u otra)", "propia"), ("Calculados del relieve (DEM)", "dem")], value="propia",
                          description="Ríos", layout=ancho(), style=est)
     _ult = os.path.expanduser("~/.rios_hoja.txt")                                # el último enlace o ruta que funcionó (vale mientras dure la sesión de Colab)
-    t_rios = W.Text(value=open(_ult).read().strip() if os.path.exists(_ult) else "", description="Archivo de ríos", placeholder="enlace de Drive, ruta, o vacío = buscar rios_geoside en Colab y Drive", layout=ancho(), style=est)
+    t_rios = W.Text(value=rios or (open(_ult).read().strip() if os.path.exists(_ult) else ""), description="Archivo de ríos",   # rios=: enlace fijo desde la celda placeholder="enlace de Drive, ruta, o vacío = buscar rios_geoside en Colab y Drive", layout=ancho(), style=est)
     t_rios_c = W.Text(value="NOMBRE", description="Campo del nombre", layout=ancho("300px"), style=est)
     rios_lbl = W.HTML("<span style='font:12px sans-serif;color:#555'>Con tu capa se dibujan tus ríos y se rotulan con su nombre (sin «Canal» ni «Cauce abandonado»). "
                       "Pega aquí el enlace de Drive del archivo (.zip o .gpkg), escribe su ruta, o déjalo vacío para buscarlo en Colab y en tu Drive.</span>")
