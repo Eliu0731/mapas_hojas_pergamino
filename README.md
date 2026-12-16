@@ -29,6 +29,8 @@ Los ríos se rotulan de mayor a menor caudal, cada nombre en su propio tramo (un
 - `eduard_gris`: solo ese sombreado, gris sobre crema.
 - `suizo` y `ocre`: el mismo sombreado con paletas de verdes y cremas o de desierto.
 
+**Luz:** todos los estilos llevan luz ambiental (valles encajados algo más oscuros, filos algo más claros, sin sombras duras) y un gris mínimo para que ninguna ladera quede negra; los estilos tipo Eduard mezclan además luces de varias direcciones con la principal. El sombreado se calcula sobre el DEM remuestreado en cúbico (≈1,5× más fino) y se amplía en bicúbico. En el panel: «Ajustar la luz a mano». En Python: `ambiente`, `gris_min`, `crestas`, `multidireccional`, `radio_ambiente_m`.
+
 Se afina con `azimut`, `altura`, `macro_m` (generalización), `ajuste_luz` (grados que gira la luz), `perspectiva` y `textura`, por ejemplo `generar_hoja("Bonao", dem15="gem15", estilo_relieve="eduard", ajuste_luz=20)`. Se luce en la variante pergamino + nombres; en las otras la capa de encima tapa casi todo el relieve.
 
 ## Abrir en Colab

@@ -399,10 +399,8 @@ def generar_hoja(nombre, bbox=None, codigo=None, subtitulo=None, dem15=None, sal
     # ---- relieve ampliado (spline cúbico) ----
     zo = lambda a: ndi.zoom(a.astype(np.float32), f, order=3, mode="nearest")
     Pu = dict(P, z0=zo(P["z0"]), zs=zo(P["zs"]), cs=cs / f)
-    if estilo_relieve == "pergamino" and not ajustes_relieve: col = _relieve(Pu, exageracion)
-    else:                                                                         # eduard, eduard_gris, suizo, ocre, noche (estilos_relieve.py)
-        import estilos_relieve as er
-        print(f"  relieve estilo «{estilo_relieve}»"); col = er.relieve_estilo(Pu, estilo_relieve, exageracion, P_nativo=P, **ajustes_relieve)
+    import estilos_relieve as er                                                  # pergamino, eduard, eduard_gris, suizo, ocre (+ luz ambiental)
+    print(f"  relieve estilo «{estilo_relieve}»"); col = er.relieve_estilo(Pu, estilo_relieve, exageracion, P_nativo=P, **ajustes_relieve)
     Hu, Wu = col.shape[:2]; su = f
     _P(0.4, "Agua, capa temática y curvas…")
     zc_suave = None
