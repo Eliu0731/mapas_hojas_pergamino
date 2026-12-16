@@ -35,41 +35,54 @@ def dem_drive(ruta=""):
 
 
 def rios_capa(ruta="", nombre="rios_geoside"):
-    """Ruta local de la capa propia de ríos (.gpkg, .shp o un .zip que los traiga): la escrita, o la que encuentre por nombre
-    en Colab (/content) y luego en Drive (lo monta). Copia lo de Drive a Colab para leer rápido. None si no hay."""
+    """Ruta local de la capa propia de ríos (.gpkg, .shp o un .zip que los traiga): la escrita (archivo o carpeta), o la que
+    encuentre en Colab (/content y sus subcarpetas) y luego en Drive (lo monta): primero por nombre (rios_geoside, también
+    «rios_geoside (1).zip»), luego cualquier archivo con «geoside» o que empiece por «rio» en el nombre. Copia a Colab lo de
+    Drive para leer rápido. None si no hay."""
+    exts = (".gpkg", ".zip", ".shp")
     def abrir(a):
+        if os.path.isdir(a):
+            h = sorted(glob.glob(os.path.join(a, "**", "*"), recursive=True))
+            h = [q for q in h if q.lower().endswith(exts)]
+            if not h: return None
+            a = min(h, key=lambda q: (not q.lower().endswith(".gpkg"), len(q)))
         if a.lower().endswith(".zip"):
             import zipfile
             with zipfile.ZipFile(a) as z:
-                dentro = [n for n in z.namelist() if n.lower().endswith((".gpkg", ".shp")) and not n.startswith(("/", "..")) and "__MACOSX" not in n]
+                nombres = [n for n in z.namelist() if not n.startswith(("/", "\\")) and ".." not in n and "__MACOSX" not in n]
+                dentro = [n for n in nombres if n.lower().endswith((".gpkg", ".shp"))]
                 if not dentro: return None
-                z.extractall("rios_capa", [n for n in z.namelist() if not n.startswith(("/", "..")) and ".." not in n])
-                return os.path.join("rios_capa", dentro[0])
+                z.extractall("rios_capa", nombres)
+                return os.path.join("rios_capa", min(dentro, key=lambda n: (not n.lower().endswith(".gpkg"), len(n))))
         return a
     if ruta:
-        if os.path.exists(ruta): return abrir(ruta)
         if ruta.startswith("/content/drive") and not os.path.isdir("/content/drive"):
             from google.colab import drive; drive.mount("/content/drive")
-            if os.path.exists(ruta): return abrir(ruta)
+        if os.path.exists(ruta): return abrir(ruta)
         raise FileNotFoundError(f"No encuentro la capa de ríos «{ruta}»")
-    exts = (".gpkg", ".zip", ".shp")
-    for e in exts:
-        h = glob.glob(f"/content/**/{nombre}{e}", recursive=False) + glob.glob(f"/content/{nombre}{e}")
-        h = [q for q in h if not q.startswith("/content/drive")]
-        if h: return abrir(h[0])
+    def buscar(bases, profundo):
+        cand = []
+        for b in bases:
+            for pat in (["**/*"] if profundo else ["*", "*/*", "*/*/*"]):
+                cand += [q for q in glob.glob(os.path.join(b, pat), recursive=profundo) if q.lower().endswith(exts)]
+        cand = [q for q in cand if "/sample_data/" not in q and "/rios_capa/" not in q and (profundo or not q.startswith("/content/drive"))]
+        bn = lambda q: os.path.basename(q).lower()
+        for prueba in (lambda q: bn(q).startswith(nombre), lambda q: "geoside" in bn(q), lambda q: bn(q).startswith(("rio", "río"))):
+            h = sorted((q for q in cand if prueba(q)), key=lambda q: (not q.lower().endswith(".gpkg"), len(q)))
+            if h: return h[0]
+        return None
+    a = buscar(["/content"], False)
+    if a: return abrir(a)
     local = os.path.abspath("rios_local.gpkg")
     if os.path.exists(local): return local
     try:
         from google.colab import drive
         if not os.path.isdir("/content/drive"): drive.mount("/content/drive")
     except ImportError: return None
-    for e in exts:
-        for base in ("/content/drive/MyDrive", "/content/drive/Shareddrives"):
-            h = glob.glob(f"{base}/**/{nombre}{e}", recursive=True)
-            if h:
-                if e == ".gpkg": shutil.copy(h[0], local); return local
-                return abrir(h[0])
-    return None
+    a = buscar([q for q in ("/content/drive/MyDrive", "/content/drive/Shareddrives") if os.path.isdir(q)], True)
+    if not a: return None
+    if a.lower().endswith(".gpkg"): shutil.copy(a, local); return local
+    return abrir(a)
 
 
 # Orden de recarga: primero los módulos de los que dependen los demás. Así un «git pull» se
@@ -206,8 +219,9 @@ def mostrar(carpeta="salidas_hoja"):
                 rios = None
                 if dd_rios.value == "propia" and v != "textura":
                     prog(0.02, "Buscando tu capa de ríos…"); rios = rios_capa(t_rios.value.strip())
-                    if rios: print("Ríos de tu capa:", os.path.basename(rios))
-                    else: print("No encontré tu capa de ríos (rios_geoside .gpkg o .zip en Colab o en Drive): se calculan del relieve.")
+                    if rios: print("Ríos de tu capa:", rios)
+                    else: print("⚠ No encontré tu capa de ríos (rios_geoside .gpkg o .zip en la carpeta de Colab o en Drive): "
+                                "los ríos se calculan del relieve. Escribe la ruta en «Archivo de ríos» o sube el archivo.")
                 etq_sel = [g for g, cb in cbs.items() if cb.value]
                 nombres = v != "textura" and bool(etq_sel)
                 an, jpg = dd_cal.value
@@ -228,7 +242,9 @@ def mostrar(carpeta="salidas_hoja"):
                 Image.MAX_IMAGE_PIXELS = None
                 im = Image.open(sal); im.thumbnail((1600, 1600)); vp = os.path.join(carpeta, "_vista.jpg"); im.convert("RGB").save(vp, quality=90); display(IPImage(vp))
                 print(f"Listo en {(time.time() - t0) / 60:.1f} min: {os.path.basename(sal)}")
-                refrescar_hist(); barra.bar_style = "success"; prog(1.0, f"Listo en {(time.time() - t0) / 60:.1f} min")
+                fuente_r = ("ríos de tu capa (" + os.path.basename(rios) + ")") if rios else "ríos calculados del relieve" + (" (no encontré tu capa)" if dd_rios.value == "propia" and v != "textura" else "")
+                refrescar_hist(); barra.bar_style = "success" if (rios or dd_rios.value != "propia" or v == "textura") else "warning"
+                prog(1.0, f"Listo en {(time.time() - t0) / 60:.1f} min · {fuente_r}")
                 if cb_desc.value: descargar([sal, sal.rsplit(".", 1)[0] + "_nombres.csv"])
             except BaseException as e:
                 if isinstance(e, KeyboardInterrupt): raise
