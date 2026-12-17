@@ -37,8 +37,19 @@ def leer_lgi(pdf):
 
 
 def datum_hoja(pdf):
-    """Datum declarado en el GeoPDF: 'NAS' (NAD27, ediciones 1980s), "NAR" (NAD83≈WGS84, p. ej. Polo 1989) o "WGE" (WGS84, ediciones ~1999)."""
+    """Datum declarado en el GeoPDF: 'NAS' (NAD27, ediciones 1980s), "NAR" (NAD83≈WGS84, p. ej. Polo 1989), "WGE" o "WE" (WGS84;
+    "WE" es el código de dos letras que traen hojas como Bonao 6172 IV, impresa «NAD 83 / WGS 84")."""
     return _principal(pdf)[2]["datum"]
+
+
+def es_wgs84(dat):
+    """True si el datum de la hoja es WGS84 o NAD83 (iguales a esta escala): WE, WGE, WGS84, NAR, NAR-x… Lo demás (NAS, NAS-x) es NAD27.
+    Mismos códigos que lee GDAL en el LGIDict («WE»/«WGE» -> WGS84, «NAR» -> NAD83)."""
+    d = (dat or "").upper().replace(" ", "")
+    return d in ("WE", "WGE", "WGS84", "WGS1984") or d.startswith("NAR")
+
+
+NAD27_UTM19 = "+proj=utm +zone=19 +ellps=clrk66 +towgs84=-3,142,183 +units=m +no_defs"
 
 
 def georef(pdf, salida, dpi=300, res=5.0):
@@ -52,7 +63,7 @@ def georef(pdf, salida, dpi=300, res=5.0):
     res_m = np.hypot(*(px @ A - reg[:, 2:4]).T); print("residuo registro: máx %.1f m, medio %.1f m" % (res_m.max(), res_m.mean()))
     dat = datum_hoja(pdf); print("datum de la hoja:", dat)
     wgs = CRS.from_epsg(32619)
-    nad27 = CRS.from_proj4("+proj=utm +zone=19 +ellps=clrk66 +towgs84=-3,142,183 +units=m +no_defs") if dat not in ("WGE", "NAR") else wgs
+    nad27 = wgs if es_wgs84(dat) else CRS.from_proj4(NAD27_UTM19)
     T = Transformer.from_crs(wgs, nad27, always_xy=True)
     # marco (neatline) en UTM WGS84
     nlpx = np.c_[nl[:, 0] * s, (H - nl[:, 1]) * s, np.ones(len(nl))]; nlE = nlpx @ A

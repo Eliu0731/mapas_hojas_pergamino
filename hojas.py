@@ -25,7 +25,7 @@ def bbox_hoja(pdf):
     A, *_ = np.linalg.lstsq(np.c_[reg[:, 0], reg[:, 1], np.ones(len(reg))], reg[:, 2:4], rcond=None)
     E = np.c_[nl[:, 0], nl[:, 1], np.ones(len(nl))] @ A
     dat = g.datum_hoja(pdf)
-    crs = CRS.from_epsg(32619) if dat in ("WGE", "NAR") else CRS.from_proj4("+proj=utm +zone=19 +ellps=clrk66 +towgs84=-3,142,183 +units=m +no_defs")
+    crs = CRS.from_epsg(32619) if g.es_wgs84(dat) else CRS.from_proj4(g.NAD27_UTM19)
     lo, la = Transformer.from_crs(crs, 4326, always_xy=True).transform(E[:, 0], E[:, 1])
     r = lambda v: round(v * 12) / 12.0
     b = (r(min(lo)), r(min(la)), r(max(lo)), r(max(la)))
